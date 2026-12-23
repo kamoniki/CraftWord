@@ -138,11 +138,12 @@ jobs:
           p.write_text(text, encoding="utf-8")
           print("Patched user.rs successfully")
           PY
+
+      - uses: actions/setup-java@v4
         if: steps.ver.outputs.skip != 'true'
         with:
           distribution: temurin
           java-version: "21"
-
       - name: Install the Rust version upstream asks for
         if: steps.ver.outputs.skip != 'true'
         run: |
