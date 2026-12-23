@@ -110,7 +110,14 @@ jobs:
           fi
 
       - name: Add the Android layer on top of upstream
-        - name: Patch localized font names in user.rs
+        if: steps.ver.outputs.skip != 'true'
+        working-directory: src
+        run: |
+          mkdir -p "$RUNNER_TEMP/layer"
+          tar xzf ../fork/android-layer/wordcraft-android-layer.tar.gz -C "$RUNNER_TEMP/layer"
+          python3 "$RUNNER_TEMP/layer/apply_layer.py"
+
+      - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
@@ -131,14 +138,6 @@ jobs:
           p.write_text(text, encoding="utf-8")
           print("Patched user.rs successfully")
           PY
-        if: steps.ver.outputs.skip != 'true'
-        working-directory: src
-        run: |
-          mkdir -p "$RUNNER_TEMP/layer"
-          tar xzf ../fork/android-layer/wordcraft-android-layer.tar.gz -C "$RUNNER_TEMP/layer"
-          python3 "$RUNNER_TEMP/layer/apply_layer.py"
-
-      - uses: actions/setup-java@v4
         if: steps.ver.outputs.skip != 'true'
         with:
           distribution: temurin
