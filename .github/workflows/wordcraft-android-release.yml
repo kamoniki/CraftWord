@@ -168,8 +168,6 @@ jobs:
                           }
                       }
                   }
-
-                  let mut added = false;
                   for path in paths {
                       if let Ok(bytes) = std::fs::read(&path) {
                           let name = "AndroidCJK";
@@ -190,12 +188,6 @@ jobs:
                           }
                           added = true;
                           break;
-                      }
-                  }
-
-                  if !added {
-                      if let Some(face) = wordcraft_fonts::FontDb::global().fallback_for('中') {
-                          add_fallback_faces(&mut fonts, &[face]);
                       }
                   }
               }
