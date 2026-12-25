@@ -150,16 +150,34 @@ jobs:
           target = "    // Symbols and emoji fall back to egui's defaults (kept in the families).\n    fonts"
           replacement = """    #[cfg(target_os = "android")]
               {
-                  let candidates = [
-                      "/system/fonts/NotoSansTC-Regular.otf",
+                  let mut paths: Vec<std::path::PathBuf> = [
                       "/system/fonts/NotoSansCJK-Regular.ttc",
-                      "/system/fonts/NotoSansCJKsc-Regular.otf",
+                      "/system/fonts/NotoSansTC-Regular.otf",
+                      "/system/fonts/NotoSansHant-Regular.ttf",
                       "/system/fonts/DroidSansFallback.ttf",
-                  ];
-                  for path in candidates {
-                      if let Ok(bytes) = std::fs::read(path) {
+                  ].into_iter().map(std::path::PathBuf::from).collect();
+
+                  if let Ok(entries) = std::fs::read_dir("/system/fonts") {
+                      for entry in entries.flatten() {
+                          let path = entry.path();
+                          let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+                          if (name.contains("cjk") || name.contains("hant") || name.contains("notosanstc") || name.contains("fallback"))
+                              && (name.ends_with(".ttf") || name.ends_with(".ttc") || name.ends_with(".otf"))
+                          {
+                              paths.push(path);
+                          }
+                      }
+                  }
+
+                  let mut added = false;
+                  for path in paths {
+                      if let Ok(bytes) = std::fs::read(&path) {
                           let name = "AndroidCJK";
-                          fonts.font_data.insert(name.into(), Arc::new(FontData::from_owned(bytes)));
+                          let mut data = FontData::from_owned(bytes);
+                          if path.extension().and_then(|s| s.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ttc")) {
+                              data.index = 3;
+                          }
+                          fonts.font_data.insert(name.into(), Arc::new(data));
                           for fam in [
                               FontFamily::Proportional,
                               FontFamily::Monospace,
@@ -170,7 +188,14 @@ jobs:
                                   v.push(name.into());
                               }
                           }
+                          added = true;
                           break;
+                      }
+                  }
+
+                  if !added {
+                      if let Some(face) = wordcraft_fonts::FontDb::global().fallback_for('中') {
+                          add_fallback_faces(&mut fonts, &[face]);
                       }
                   }
               }
