@@ -139,6 +139,48 @@ jobs:
           print("Patched user.rs successfully")
           PY
 
+      - name: Patch Android CJK fallback font in legacy.rs
+        if: steps.ver.outputs.skip != 'true'
+        working-directory: src
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("crates/ui-egui/src/theme/legacy.rs")
+          text = p.read_text(encoding="utf-8")
+          target = "    // Symbols and emoji fall back to egui's defaults (kept in the families).\n    fonts"
+          replacement = """    #[cfg(target_os = "android")]
+              {
+                  let candidates = [
+                      "/system/fonts/NotoSansTC-Regular.otf",
+                      "/system/fonts/NotoSansCJK-Regular.ttc",
+                      "/system/fonts/NotoSansCJKsc-Regular.otf",
+                      "/system/fonts/DroidSansFallback.ttf",
+                  ];
+                  for path in candidates {
+                      if let Ok(bytes) = std::fs::read(path) {
+                          let name = "AndroidCJK";
+                          fonts.font_data.insert(name.into(), Arc::new(FontData::from_owned(bytes)));
+                          for fam in [
+                              FontFamily::Proportional,
+                              FontFamily::Monospace,
+                              FontFamily::Name("medium".into()),
+                              FontFamily::Name("semibold".into()),
+                          ] {
+                              if let Some(v) = fonts.families.get_mut(&fam) {
+                                  v.push(name.into());
+                              }
+                          }
+                          break;
+                      }
+                  }
+              }
+              // Symbols and emoji fall back to egui's defaults (kept in the families).
+              fonts"""
+          assert target in text, "target line not found in legacy.rs"
+          text = text.replace(target, replacement, 1)
+          p.write_text(text, encoding="utf-8")
+          print("Patched legacy.rs with Android CJK fallback successfully")
+          PY
       - uses: actions/setup-java@v4
         if: steps.ver.outputs.skip != 'true'
         with:
