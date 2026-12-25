@@ -186,7 +186,6 @@ jobs:
                                   v.push(name.into());
                               }
                           }
-                          added = true;
                           break;
                       }
                   }
