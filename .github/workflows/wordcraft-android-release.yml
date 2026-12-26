@@ -149,9 +149,16 @@ jobs:
 
           cargo_toml = Path("Cargo.toml")
           toml_text = cargo_toml.read_text(encoding="utf-8")
+          lock_text = Path("Cargo.lock").read_text(encoding="utf-8") if Path("Cargo.lock").exists() else ""
 
-          m = re.search(r'github\.com/storytold/craft-libs",\s*rev\s*=\s*"([0-9a-f]+)"', toml_text)
-          assert m, "craft-libs rev not found in src/Cargo.toml"
+          # 優先抓 Cargo.lock 中 craft-ui-widgets / craft-ui-contract 實際使用的 rev
+          m = re.search(
+              r'name\s*=\s*"craft-ui-(?:widgets|contract)"\s*\nversion\s*=\s*"[^"]+"\s*\nsource\s*=\s*"git\+https://github\.com/storytold/craft-libs\?rev=([0-9a-f]+)',
+              lock_text,
+          )
+          if not m:
+              m = re.search(r'github\.com/storytold/craft-libs",\s*rev\s*=\s*"([0-9a-f]+)"', toml_text)
+          assert m, "craft-libs rev not found"
           rev = m.group(1)
           print(f"Found craft-libs rev: {rev}")
 
@@ -200,19 +207,23 @@ jobs:
           code = code.replace(old_call, inject, 1)
           fonts_rs.write_text(code, encoding="utf-8")
 
-          pkg_toml = (libs_dir / "crates/ui-contract/Cargo.toml").read_text(encoding="utf-8")
-          pkg_m = re.search(r'^name\s*=\s*"([^"]+)"', pkg_toml, re.M)
-          assert pkg_m, "package name not found in ui-contract/Cargo.toml"
-          pkg_name = pkg_m.group(1)
+          # 把 craft-libs/crates/* 底下所有 crate 統一指向本地 ../craft-libs，避免雙版本衝突
+          patch_lines = []
+          for ct in sorted((libs_dir / "crates").glob("*/Cargo.toml")):
+              pkg_m = re.search(r'^name\s*=\s*"([^"]+)"', ct.read_text(encoding="utf-8"), re.M)
+              if pkg_m:
+                  pkg_name = pkg_m.group(1)
+                  rel_dir = ct.parent.as_posix().lstrip(".")
+                  patch_lines.append(f'{pkg_name} = {{ path = "../craft-libs/crates/{ct.parent.name}" }}')
 
+          patch_block = "\n".join(patch_lines)
           patch_header = '[patch."https://github.com/storytold/craft-libs"]'
-          patch_line = f'{pkg_name} = {{ path = "../craft-libs/crates/ui-contract" }}'
           if patch_header in toml_text:
-              toml_text = toml_text.replace(patch_header, f"{patch_header}\n{patch_line}", 1)
+              toml_text = toml_text.replace(patch_header, f"{patch_header}\n{patch_block}", 1)
           else:
-              toml_text = toml_text.rstrip() + f"\n\n{patch_header}\n{patch_line}\n"
+              toml_text = toml_text.rstrip() + f"\n\n{patch_header}\n{patch_block}\n"
           cargo_toml.write_text(toml_text, encoding="utf-8")
-          print(f"Patched craft-libs ({pkg_name}) successfully")
+          print(f"Patched craft-libs ({len(patch_lines)} crates) at {rev} successfully")
           PY
       - uses: actions/setup-java@v4
         if: steps.ver.outputs.skip != 'true'
