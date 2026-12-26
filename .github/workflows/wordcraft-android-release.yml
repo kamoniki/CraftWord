@@ -207,22 +207,36 @@ jobs:
           code = code.replace(old_call, inject, 1)
           fonts_rs.write_text(code, encoding="utf-8")
 
-          # 只補上原本尚未在 [patch."https://github.com/storytold/craft-libs"] 宣告的 crate
+          # 讀取原本已宣告在 [patch."https://github.com/storytold/craft-libs"] 的 crate 與路徑
           patch_header = '[patch."https://github.com/storytold/craft-libs"]'
-          existing_keys = set()
+          existing_patches = {}
           if patch_header in toml_text:
               after = toml_text.split(patch_header, 1)[1]
               section = re.split(r'\n\[', after, maxsplit=1)[0]
-              existing_keys = set(re.findall(r'(?m)^\s*([A-Za-z0-9_-]+)\s*=', section))
+              for k, v in re.findall(r'(?m)^\s*([A-Za-z0-9_-]+)\s*=\s*\{\s*path\s*=\s*"([^"]+)"', section):
+                  existing_patches[k] = str(Path(v).resolve())
 
+          # 把 ../craft-libs 內部對這些 crate 的相對路徑也統一導向 vendor 版本，避免 lockfile collision
+          dir_to_vendor = {}
           patch_lines = []
           for ct in sorted((libs_dir / "crates").glob("*/Cargo.toml")):
               pkg_m = re.search(r'^name\s*=\s*"([^"]+)"', ct.read_text(encoding="utf-8"), re.M)
               if pkg_m:
                   pkg_name = pkg_m.group(1)
-                  if pkg_name not in existing_keys:
+                  if pkg_name in existing_patches:
+                      dir_to_vendor[ct.parent.name] = existing_patches[pkg_name]
+                  else:
                       patch_lines.append(f'{pkg_name} = {{ path = "../craft-libs/crates/{ct.parent.name}" }}')
 
+          if dir_to_vendor:
+              for ct in sorted((libs_dir / "crates").glob("*/Cargo.toml")):
+                  t = ct.read_text(encoding="utf-8")
+                  orig = t
+                  for dname, abs_target in dir_to_vendor.items():
+                      t = t.replace(f'path = "../{dname}"', f'path = "{abs_target}"')
+                  if t != orig:
+                      ct.write_text(t, encoding="utf-8")
+                      print(f"Redirected vendor path inside {ct}")
           patch_block = "\n".join(patch_lines)
           if patch_header in toml_text:
               toml_text = toml_text.replace(patch_header, f"{patch_header}\n{patch_block}", 1)
