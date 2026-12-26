@@ -229,11 +229,16 @@ jobs:
                       patch_lines.append(f'{pkg_name} = {{ path = "../craft-libs/crates/{ct.parent.name}" }}')
 
           if dir_to_vendor:
-              for ct in sorted((libs_dir / "crates").glob("*/Cargo.toml")):
+              print(f"Vendor overrides: {dir_to_vendor}")
+              toml_files = [libs_dir / "Cargo.toml", *sorted((libs_dir / "crates").glob("*/Cargo.toml"))]
+              for ct in toml_files:
+                  if not ct.exists():
+                      continue
                   t = ct.read_text(encoding="utf-8")
                   orig = t
                   for dname, abs_target in dir_to_vendor.items():
-                      t = t.replace(f'path = "../{dname}"', f'path = "{abs_target}"')
+                      pattern = rf'(path\s*=\s*)(["\'])(?:\.\./|crates/){re.escape(dname)}\2'
+                      t = re.sub(pattern, rf'\1"{abs_target}"', t)
                   if t != orig:
                       ct.write_text(t, encoding="utf-8")
                       print(f"Redirected vendor path inside {ct}")
