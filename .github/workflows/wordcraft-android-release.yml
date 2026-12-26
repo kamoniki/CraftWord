@@ -207,17 +207,23 @@ jobs:
           code = code.replace(old_call, inject, 1)
           fonts_rs.write_text(code, encoding="utf-8")
 
-          # 把 craft-libs/crates/* 底下所有 crate 統一指向本地 ../craft-libs，避免雙版本衝突
+          # 只補上原本尚未在 [patch."https://github.com/storytold/craft-libs"] 宣告的 crate
+          patch_header = '[patch."https://github.com/storytold/craft-libs"]'
+          existing_keys = set()
+          if patch_header in toml_text:
+              after = toml_text.split(patch_header, 1)[1]
+              section = re.split(r'\n\[', after, maxsplit=1)[0]
+              existing_keys = set(re.findall(r'(?m)^\s*([A-Za-z0-9_-]+)\s*=', section))
+
           patch_lines = []
           for ct in sorted((libs_dir / "crates").glob("*/Cargo.toml")):
               pkg_m = re.search(r'^name\s*=\s*"([^"]+)"', ct.read_text(encoding="utf-8"), re.M)
               if pkg_m:
                   pkg_name = pkg_m.group(1)
-                  rel_dir = ct.parent.as_posix().lstrip(".")
-                  patch_lines.append(f'{pkg_name} = {{ path = "../craft-libs/crates/{ct.parent.name}" }}')
+                  if pkg_name not in existing_keys:
+                      patch_lines.append(f'{pkg_name} = {{ path = "../craft-libs/crates/{ct.parent.name}" }}')
 
           patch_block = "\n".join(patch_lines)
-          patch_header = '[patch."https://github.com/storytold/craft-libs"]'
           if patch_header in toml_text:
               toml_text = toml_text.replace(patch_header, f"{patch_header}\n{patch_block}", 1)
           else:
