@@ -139,48 +139,80 @@ jobs:
           print("Patched user.rs successfully")
           PY
 
-      - name: Patch Android CJK fallback font in legacy.rs
+      - name: Patch craft-libs UI fonts for Android CJK
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
           python3 - <<'PY'
+          import re, subprocess
           from pathlib import Path
-          p = Path("crates/ui-egui/src/theme/legacy.rs")
-          text = p.read_text(encoding="utf-8")
-          target = "    // Symbols and emoji fall back to egui's defaults (kept in the families).\n    fonts"
-          replacement = """    #[cfg(target_os = "android")]
+
+          cargo_toml = Path("Cargo.toml")
+          toml_text = cargo_toml.read_text(encoding="utf-8")
+
+          m = re.search(r'github\.com/storytold/craft-libs",\s*rev\s*=\s*"([0-9a-f]+)"', toml_text)
+          assert m, "craft-libs rev not found in src/Cargo.toml"
+          rev = m.group(1)
+          print(f"Found craft-libs rev: {rev}")
+
+          libs_dir = Path("../craft-libs")
+          if not libs_dir.exists():
+              subprocess.check_call(["git", "init", str(libs_dir)])
+              subprocess.check_call(["git", "-C", str(libs_dir), "remote", "add", "origin", "https://github.com/storytold/craft-libs.git"])
+              subprocess.check_call(["git", "-C", str(libs_dir), "fetch", "--depth", "1", "origin", rev])
+              subprocess.check_call(["git", "-C", str(libs_dir), "checkout", "FETCH_HEAD"])
+
+          fonts_rs = libs_dir / "crates/ui-contract/src/runtime/egui/fonts.rs"
+          code = fonts_rs.read_text(encoding="utf-8")
+
+          old_sig = "pub(crate) fn set_definitions(ctx: &Context, definitions: FontDefinitions) {"
+          new_sig = "pub(crate) fn set_definitions(ctx: &Context, mut definitions: FontDefinitions) {"
+          assert old_sig in code, "set_definitions signature not found"
+          code = code.replace(old_sig, new_sig, 1)
+
+          old_call = "    refresh_system_rows(ctx, &definitions);"
+          inject = """    #[cfg(target_os = "android")]
               {
-                  let candidates = [
-                      ("/system/fonts/SECCJK-Regular.ttf", 0u32),
-                      ("/system/fonts/NotoSansCJK-Regular.ttc", 3u32),
-                      ("/system/fonts/NotoSerifCJK-Regular.ttc", 3u32),
-                  ];
-                  for (path, index) in candidates {
-                      if let Ok(bytes) = std::fs::read(path) {
-                          let name = "AndroidCJK";
-                          let mut data = FontData::from_owned(bytes);
-                          data.index = index;
-                          fonts.font_data.insert(name.into(), Arc::new(data));
-                          for fam in [
-                              FontFamily::Proportional,
-                              FontFamily::Monospace,
-                              FontFamily::Name("medium".into()),
-                              FontFamily::Name("semibold".into()),
-                          ] {
-                              if let Some(v) = fonts.families.get_mut(&fam) {
-                                  v.push(name.into());
+                  const KEY: &str = "AndroidCJK";
+                  if !definitions.font_data.contains_key(KEY) {
+                      let candidates = [
+                          ("/system/fonts/SECCJK-Regular.ttf", 0u32),
+                          ("/system/fonts/NotoSansCJK-Regular.ttc", 3u32),
+                          ("/system/fonts/NotoSerifCJK-Regular.ttc", 3u32),
+                      ];
+                      for (path, index) in candidates {
+                          if let Ok(bytes) = std::fs::read(path) {
+                              let mut data = FontData::from_owned(bytes);
+                              data.index = index;
+                              definitions.font_data.insert(KEY.to_string(), Arc::new(data));
+                              for chain in definitions.families.values_mut() {
+                                  if !chain.iter().any(|n| n == KEY) {
+                                      chain.push(KEY.to_string());
+                                  }
                               }
+                              break;
                           }
-                          break;
                       }
                   }
               }
-              // Symbols and emoji fall back to egui's defaults (kept in the families).
-              fonts"""
-          assert target in text, "target line not found in legacy.rs"
-          text = text.replace(target, replacement, 1)
-          p.write_text(text, encoding="utf-8")
-          print("Patched legacy.rs with SECCJK-Regular.ttf fallback successfully")
+              refresh_system_rows(ctx, &definitions);"""
+          assert old_call in code, "refresh_system_rows call not found"
+          code = code.replace(old_call, inject, 1)
+          fonts_rs.write_text(code, encoding="utf-8")
+
+          pkg_toml = (libs_dir / "crates/ui-contract/Cargo.toml").read_text(encoding="utf-8")
+          pkg_m = re.search(r'^name\s*=\s*"([^"]+)"', pkg_toml, re.M)
+          assert pkg_m, "package name not found in ui-contract/Cargo.toml"
+          pkg_name = pkg_m.group(1)
+
+          patch_header = '[patch."https://github.com/storytold/craft-libs"]'
+          patch_line = f'{pkg_name} = {{ path = "../craft-libs/crates/ui-contract" }}'
+          if patch_header in toml_text:
+              toml_text = toml_text.replace(patch_header, f"{patch_header}\n{patch_line}", 1)
+          else:
+              toml_text = toml_text.rstrip() + f"\n\n{patch_header}\n{patch_line}\n"
+          cargo_toml.write_text(toml_text, encoding="utf-8")
+          print(f"Patched craft-libs ({pkg_name}) successfully")
           PY
       - uses: actions/setup-java@v4
         if: steps.ver.outputs.skip != 'true'
