@@ -117,7 +117,7 @@ jobs:
           tar xzf ../fork/android-layer/wordcraft-android-layer.tar.gz -C "$RUNNER_TEMP/layer"
           python3 "$RUNNER_TEMP/layer/apply_layer.py"
 
-      - name: Patch Android IME, scrollbar touch, and mouse wheel
+      - name: Patch Android IME, scrollbar touch, mouse wheel, and Asian list styles
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
@@ -128,19 +128,16 @@ jobs:
           java_path = Path("packaging/android/java/ai/storyteller/wordcraft/WordCraftActivity.java")
           java = java_path.read_text(encoding="utf-8")
 
-          # 補上 MotionEvent 與 InputDevice import
           old_imp = "import android.view.KeyEvent;"
           new_imp = "import android.view.KeyEvent;\nimport android.view.MotionEvent;\nimport android.view.InputDevice;"
           assert old_imp in java, "KeyEvent import not found"
           java = java.replace(old_imp, new_imp, 1)
 
-          # 新增 scrolls 佇列
           old_q = "private final ConcurrentLinkedQueue<String> typed = new ConcurrentLinkedQueue<>();"
           new_q = old_q + "\n    private final ConcurrentLinkedQueue<String> scrolls = new ConcurrentLinkedQueue<>();"
           assert old_q in java, "typed queue not found"
           java = java.replace(old_q, new_q, 1)
 
-          # 讓輸入法使用標準文字類型，並正確轉發單字/多字中文與組字結果
           old_type = "outAttrs.inputType = InputType.TYPE_NULL;"
           new_type = "outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;"
           assert old_type in java, "inputType not found"
@@ -188,10 +185,9 @@ jobs:
           assert old_comp in java, "setComposingText block not found"
           java = java.replace(old_comp, new_comp, 1)
 
-          # 攔截滑鼠滾輪 ACTION_SCROLL
           old_poll = """    public String pollTyped() {"""
           new_poll = """    @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
-              if (event.getAction() == MotionEvent.ACTION_SCROLL && event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
+              if (event.getActionMasked() == MotionEvent.ACTION_SCROLL && event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
                   float v = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
                   float h = event.getAxisValue(MotionEvent.AXIS_HSCROLL);
                   if (v != 0f || h != 0f) {
@@ -213,24 +209,41 @@ jobs:
           java_path.write_text(java, encoding="utf-8")
           print("Patched WordCraftActivity.java successfully")
 
-          # --- 2. Patch apps/wordcraft-android/src/lib.rs (卷軸邊界排除 + 接收滾輪事件) ---
+          # --- 2. Patch apps/wordcraft-android/src/lib.rs (卷軸邊界 + 觸控滑動速度 + 滑鼠滾輪 Line/Wheel) ---
           rs_path = Path("apps/wordcraft-android/src/lib.rs")
           rs = rs_path.read_text(encoding="utf-8")
 
-          # 排除右側卷軸 (32pt) 與底部邊界 (24pt)，讓手指拖曳卷軸走 egui 原生卷軸拖曳
+          # 排除右側卷軸 (32pt) 與底部邊界 (24pt)
           old_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos)))"
           new_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos) && pos.x < rect.max.x - 32.0 && pos.y < rect.max.y - 24.0))"
           assert old_rect in rs, "page.filter rect check not found"
           rs = rs.replace(old_rect, new_rect, 1)
 
-          # 接收 Java 端傳來的滑鼠滾輪事件，轉成 egui::Event::MouseWheel
+          # 一般區域手指滑動速度改為 0.5 倍，避免比手指滑動快太多
+          old_start = "out.push(wheel(*pos - g.start, egui::TouchPhase::Start, modifiers));"
+          new_start = "out.push(wheel((*pos - g.start) * 0.5, egui::TouchPhase::Start, modifiers));"
+          assert old_start in rs, "touch scroll Start line not found"
+          rs = rs.replace(old_start, new_start, 1)
+
+          old_move = "out.push(wheel(*pos - g.last, egui::TouchPhase::Move, modifiers));"
+          new_move = "out.push(wheel((*pos - g.last) * 0.5, egui::TouchPhase::Move, modifiers));"
+          assert old_move in rs, "touch scroll Move line not found"
+          rs = rs.replace(old_move, new_move, 1)
+
+          # 滑鼠滾輪改用與桌面版相同的 MouseWheelUnit::Line + MouseWheelSource::Wheel
           old_typed_loop = '        while IME_BRIDGE && let Some(text) = read_string(&self.android, "pollTyped").filter(|t| !t.is_empty()) {'
           new_typed_loop = '''        while let Some(s) = read_string(&self.android, "pollScroll").filter(|s| !s.is_empty()) {
                   let mut it = s.split(',');
                   let vy: f32 = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
                   let hx: f32 = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
                   if vy != 0.0 || hx != 0.0 {
-                      raw.events.push(wheel(egui::vec2(hx * 48.0, vy * 48.0), egui::TouchPhase::Move, mods));
+                      raw.events.push(egui::Event::MouseWheel {
+                          unit: egui::MouseWheelUnit::Line,
+                          delta: egui::vec2(hx * 3.0, vy * 3.0),
+                          phase: egui::TouchPhase::Move,
+                          modifiers: mods,
+                          source: egui::MouseWheelSource::Wheel,
+                      });
                   }
               }
               ''' + old_typed_loop
@@ -238,18 +251,43 @@ jobs:
           rs = rs.replace(old_typed_loop, new_typed_loop, 1)
           rs_path.write_text(rs, encoding="utf-8")
           print("Patched lib.rs successfully")
+
+          # --- 3. Patch dialogs_lists.rs (在「定義新的多層次清單」加入亞洲編號樣式) ---
+          dl_path = Path("crates/ui-egui/src/dialogs/dialogs_lists.rs")
+          dl = dl_path.read_text(encoding="utf-8")
+          old_styles = """const STYLES: [(&str, &str); 10] = [
+              ("decimal", "1, 2, 3, …"),
+              ("lowerLetter", "a, b, c, …"),
+              ("upperLetter", "A, B, C, …"),
+              ("lowerRoman", "i, ii, iii, …"),
+              ("upperRoman", "I, II, III, …"),
+              ("decimalZero", "01, 02, 03, …"),
+              ("ordinal", "1st, 2nd, 3rd, …"),
+              ("cardinalText", "One, Two, Three, …"),
+              ("bullet", "•"),
+              ("none", ""),
+          ];"""
+          new_styles = """const STYLES: [(&str, &str); 14] = [
+              ("decimal", "1, 2, 3, …"),
+              ("lowerLetter", "a, b, c, …"),
+              ("upperLetter", "A, B, C, …"),
+              ("lowerRoman", "i, ii, iii, …"),
+              ("upperRoman", "I, II, III, …"),
+              ("decimalZero", "01, 02, 03, …"),
+              ("ordinal", "1st, 2nd, 3rd, …"),
+              ("cardinalText", "One, Two, Three, …"),
+              ("taiwaneseCounting", "一, 二, 三, …"),
+              ("ideographLegalTraditional", "壹, 貳, 參, …"),
+              ("ideographTraditional", "甲, 乙, 丙, …"),
+              ("chineseCounting", "一, 二, 三 (中文), …"),
+              ("bullet", "•"),
+              ("none", ""),
+          ];"""
+          assert old_styles in dl, "STYLES array not found in dialogs_lists.rs"
+          dl = dl.replace(old_styles, new_styles, 1)
+          dl_path.write_text(dl, encoding="utf-8")
+          print("Patched dialogs_lists.rs successfully")
           PY
-      - name: Inspect scroll and numbering code
-        if: steps.ver.outputs.skip != 'true'
-        working-directory: src
-        run: |
-          echo "=== 1. lib.rs wheel() & touch scroll ==="
-          grep -n -C 8 "fn wheel\|Mode::Scroll\|Event::MouseWheel" apps/wordcraft-android/src/lib.rs
-          echo "=== 2. para.rs numberedParen / outline / legal ==="
-          grep -n -C 15 '"numberedParen"\|"lowerLetterDot"' crates/engine/src/cmd/para.rs || grep -rn -C 8 '"numberedParen"' crates/
-          echo "=== 3. section.rs taiwaneseCounting / chineseCounting ==="
-          grep -n -C 5 "TaiwaneseCounting\|ChineseCounting\|IdeographTraditional" crates/doc/src/section.rs | head -n 40
-          exit 1
       - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
