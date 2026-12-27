@@ -117,6 +117,23 @@ jobs:
           tar xzf ../fork/android-layer/wordcraft-android-layer.tar.gz -C "$RUNNER_TEMP/layer"
           python3 "$RUNNER_TEMP/layer/apply_layer.py"
 
+      - name: Inspect Android layer input files
+        if: steps.ver.outputs.skip != 'true'
+        working-directory: src
+        run: |
+          echo "=== FILES IN LAYER ==="
+          tar tzf ../fork/android-layer/wordcraft-android-layer.tar.gz
+          echo "=== JAVA FILES ==="
+          for f in packaging/android/java/ai/storyteller/wordcraft/*.java; do
+            echo "--- $f ---"
+            cat "$f"
+          done
+          echo "=== ANDROID CRATE RS FILES ==="
+          find crates -path "*android*" -name "*.rs" | sort | while read -r f; do
+            echo "--- $f ---"
+            cat "$f"
+          done
+          exit 1
       - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
