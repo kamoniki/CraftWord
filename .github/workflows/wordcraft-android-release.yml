@@ -617,11 +617,13 @@ jobs:
                               return input_status;
                           }
                           static RIGHT_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                          static LEFT_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                          let active_pointer = motion_event.pointer_at_index(motion_event.pointer_index());
+                          let is_mouse = active_pointer.tool_type() == android_activity::input::ToolType::Mouse;
                           let is_right_btn = motion_event.button_state().secondary();
                           if matches!(motion_event.action(), MotionAction::Down | MotionAction::PointerDown) && is_right_btn {
                               RIGHT_DOWN.store(true, std::sync::atomic::Ordering::Relaxed);
-                              let pointer = motion_event.pointer_at_index(motion_event.pointer_index());
-                              let position = PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ };
+                              let position = PhysicalPosition { x: active_pointer.x() as _, y: active_pointer.y() as _ };
                               callback(
                                   event::Event::WindowEvent {
                                       window_id,
@@ -643,8 +645,7 @@ jobs:
                               return input_status;
                           }
                           if RIGHT_DOWN.load(std::sync::atomic::Ordering::Relaxed) {
-                              let pointer = motion_event.pointer_at_index(motion_event.pointer_index());
-                              let position = PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ };
+                              let position = PhysicalPosition { x: active_pointer.x() as _, y: active_pointer.y() as _ };
                               callback(
                                   event::Event::WindowEvent {
                                       window_id,
@@ -661,6 +662,54 @@ jobs:
                                               device_id,
                                               state: event::ElementState::Released,
                                               button: event::MouseButton::Right,
+                                          },
+                                      },
+                                      &RootAEL,
+                                  );
+                              }
+                              return input_status;
+                          }
+                          if is_mouse && matches!(motion_event.action(), MotionAction::Down | MotionAction::PointerDown) {
+                              LEFT_DOWN.store(true, std::sync::atomic::Ordering::Relaxed);
+                              let position = PhysicalPosition { x: active_pointer.x() as _, y: active_pointer.y() as _ };
+                              callback(
+                                  event::Event::WindowEvent {
+                                      window_id,
+                                      event: event::WindowEvent::CursorMoved { device_id, position },
+                                  },
+                                  &RootAEL,
+                              );
+                              callback(
+                                  event::Event::WindowEvent {
+                                      window_id,
+                                      event: event::WindowEvent::MouseInput {
+                                          device_id,
+                                          state: event::ElementState::Pressed,
+                                          button: event::MouseButton::Left,
+                                      },
+                                  },
+                                  &RootAEL,
+                              );
+                              return input_status;
+                          }
+                          if LEFT_DOWN.load(std::sync::atomic::Ordering::Relaxed) {
+                              let position = PhysicalPosition { x: active_pointer.x() as _, y: active_pointer.y() as _ };
+                              callback(
+                                  event::Event::WindowEvent {
+                                      window_id,
+                                      event: event::WindowEvent::CursorMoved { device_id, position },
+                                  },
+                                  &RootAEL,
+                              );
+                              if matches!(motion_event.action(), MotionAction::Up | MotionAction::PointerUp | MotionAction::Cancel) {
+                                  LEFT_DOWN.store(false, std::sync::atomic::Ordering::Relaxed);
+                                  callback(
+                                      event::Event::WindowEvent {
+                                          window_id,
+                                          event: event::WindowEvent::MouseInput {
+                                              device_id,
+                                              state: event::ElementState::Released,
+                                              button: event::MouseButton::Left,
                                           },
                                       },
                                       &RootAEL,
