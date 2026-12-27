@@ -682,11 +682,19 @@ jobs:
 
           assert old_block in code, "MotionAction match block not found in winit android/mod.rs"
 
-          # 從原檔原本的 callback(..., <arg>) 自動抓出真正的 ActiveEventLoop 參數
-          after_block = code.split(old_block, 1)[1]
-          cb_m = re.search(r'callback\([\s\S]*?,\s*(&[A-Za-z0-9_.()]+)\s*,?\s*\)', after_block)
-          assert cb_m, "Could not detect callback event-loop argument in winit android/mod.rs"
-          ael_arg = cb_m.group(1)
+          # 只在 old_block 緊接的 2000 字元內尋找實際的 callback(...) 呼叫，避免跨到後面的 FnMut 簽名
+          after_block = code.split(old_block, 1)[1][:2000]
+          ael_arg = None
+          for m in re.finditer(r'callback\(([\s\S]*?)\)\s*;', after_block):
+              call_body = m.group(1)
+              last_arg = call_body.rstrip().rstrip(",").rsplit(",", 1)[-1].strip()
+              if last_arg and last_arg != "&RootAEL":
+                  ael_arg = last_arg
+                  break
+          if not ael_arg:
+              print("--- after_block preview ---")
+              print(after_block[:1200])
+              raise AssertionError("Could not detect real callback event-loop argument in winit android/mod.rs")
           print(f"Detected winit callback event-loop arg: {ael_arg}")
           new_block = new_block.replace("&RootAEL", ael_arg)
 
