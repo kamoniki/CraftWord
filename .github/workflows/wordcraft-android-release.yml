@@ -686,13 +686,24 @@ jobs:
 
           cargo_toml = Path("Cargo.toml")
           toml_text = cargo_toml.read_text(encoding="utf-8")
-          # 依 Cargo.toml 裡實際使用的 URL 決定 [patch] key
-          url = "https://github.com/storytold/winit.git" if "storytold/winit.git" in toml_text else "https://github.com/storytold/winit"
-          patch_header = f'[patch."{url}"]'
-          if patch_header not in toml_text:
-              toml_text = toml_text.rstrip() + f'\n\n{patch_header}\nwinit = {{ path = "../winit" }}\n'
-              cargo_toml.write_text(toml_text, encoding="utf-8")
-          print(f"Patched winit at {rev} with {patch_header}")
+
+          # 先把原本 [patch.crates-io]（或其他區塊）指向 storytold/winit 的行直接改成 path = "../winit"
+          pattern = r'(?m)^(\s*winit\s*=\s*\{)[^\n]*storytold/winit[^\n]*(\})'
+          new_text, count = re.subn(pattern, r'\1 path = "../winit" \2', toml_text)
+
+          if count > 0:
+              print(f"Replaced {count} existing winit patch entry/entries with path = \"../winit\"")
+              toml_text = new_text
+          else:
+              # 如果原本不是寫在 [patch.crates-io]，才依 Cargo.toml 內的網址補上 [patch."..."]
+              url = "https://github.com/storytold/winit.git" if "storytold/winit.git" in toml_text else "https://github.com/storytold/winit"
+              patch_header = f'[patch."{url}"]'
+              if patch_header not in toml_text:
+                  toml_text = toml_text.rstrip() + f'\n\n{patch_header}\nwinit = {{ path = "../winit" }}\n'
+              print(f"No existing winit patch line found; added {patch_header}")
+
+          cargo_toml.write_text(toml_text, encoding="utf-8")
+          print(f"Patched winit at {rev}")
           PY
       - uses: actions/setup-java@v4
         if: steps.ver.outputs.skip != 'true'
