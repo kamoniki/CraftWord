@@ -416,10 +416,11 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
-          echo "=== 1. winit-android scroll & button handling ==="
-          grep -rn "Scroll\|MouseWheel\|Secondary\|BUTTON_SECONDARY\|ButtonState\|Source::Mouse" vendor/winit-android/src/ | head -n 50
-          echo "=== 2. WordCraftActivity class header & event overrides ==="
-          grep -n "extends\|override\|@Override\|dispatch" packaging/android/java/ai/storyteller/wordcraft/WordCraftActivity.java
+          echo "=== 1. vendor/ contents & apps/wordcraft-android/Cargo.toml ==="
+          ls -la vendor/ 2>/dev/null || echo "no vendor dir"
+          cat apps/wordcraft-android/Cargo.toml
+          echo "=== 2. lib.rs event loop & Touch/Mouse handling ==="
+          nl -ba apps/wordcraft-android/src/lib.rs | sed -n '165,245p'
           exit 1
       - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
