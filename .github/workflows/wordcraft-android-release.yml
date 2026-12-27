@@ -288,6 +288,17 @@ jobs:
           dl_path.write_text(dl, encoding="utf-8")
           print("Patched dialogs_lists.rs successfully")
           PY
+      - name: Inspect mouse right-click and list presets
+        if: steps.ver.outputs.skip != 'true'
+        working-directory: src
+        run: |
+          echo "=== 1. lib.rs menu_at & PointerButton & pollTyped ==="
+          grep -n -C 8 "menu_at\|PointerButton\|pollTyped" apps/wordcraft-android/src/lib.rs
+          echo "=== 2. numbering.rs ListKind presets ==="
+          nl -ba crates/doc/src/numbering.rs | sed -n '180,270p'
+          echo "=== 3. ribbon/home.rs multilevel menu (lines 468-505) ==="
+          nl -ba crates/ui-egui/src/ribbon/home.rs | sed -n '468,505p'
+          exit 1
       - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
