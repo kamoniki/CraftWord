@@ -121,19 +121,23 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
-          echo "=== FILES IN LAYER ==="
-          tar tzf ../fork/android-layer/wordcraft-android-layer.tar.gz
-          echo "=== JAVA FILES ==="
-          for f in packaging/android/java/ai/storyteller/wordcraft/*.java; do
-            echo "--- $f ---"
-            cat "$f"
-          done
-          echo "=== ANDROID CRATE RS FILES ==="
-          find crates -path "*android*" -name "*.rs" | sort | while read -r f; do
-            echo "--- $f ---"
-            cat "$f"
-          done
-          exit 1
+          mkdir -p "$RUNNER_TEMP/inspect"
+          cp packaging/android/java/ai/storyteller/wordcraft/WordCraftActivity.java "$RUNNER_TEMP/inspect/"
+          cp apps/wordcraft-android/src/lib.rs "$RUNNER_TEMP/inspect/"
+          echo "Copied files:"
+          ls -la "$RUNNER_TEMP/inspect/"
+
+      - name: Upload inspect files
+        if: steps.ver.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-input-files
+          path: ${{ runner.temp }}/inspect/*
+          retention-days: 1
+
+      - name: Stop after inspect
+        if: steps.ver.outputs.skip != 'true'
+        run: exit 1
       - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
