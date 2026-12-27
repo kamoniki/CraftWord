@@ -239,6 +239,17 @@ jobs:
           rs_path.write_text(rs, encoding="utf-8")
           print("Patched lib.rs successfully")
           PY
+      - name: Inspect scroll and numbering code
+        if: steps.ver.outputs.skip != 'true'
+        working-directory: src
+        run: |
+          echo "=== 1. android.page_rect & MouseWheel in crates ==="
+          grep -rn "android\.page_rect\|MouseWheel\|scroll_wheel\|wheel_scroll" crates/ui-egui/src/ | head -n 60
+          echo "=== 2. Numbering dropdown (Restart at 1 / I. II. III.) ==="
+          grep -rn "Restart at 1\|I\. II\. III\." crates/ | head -n 40
+          echo "=== 3. numFmt / numbering formatting ==="
+          grep -rn "upperRoman\|chineseCounting\|taiwaneseCounting\|ideographTraditional\|enum NumFmt\|fn format_number\|fn num_fmt" crates/ | head -n 60
+          exit 1
       - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
