@@ -412,17 +412,7 @@ jobs:
           dl_path.write_text(dl, encoding="utf-8")
           print("Patched dialogs_lists.rs successfully")
           PY
-      - name: Inspect winit-android mouse events
-        if: steps.ver.outputs.skip != 'true'
-        working-directory: src
-        run: |
-          git init ../winit
-          git -C ../winit remote add origin https://github.com/storytold/winit.git
-          git -C ../winit fetch --depth 1 origin 60d49bec0ab21a0f085dd0f89587771d42fdeda4
-          git -C ../winit checkout FETCH_HEAD
-          echo "=== winit android MotionEvent handling ==="
-          grep -n -C 15 "MotionAction::\|TouchPhase::\|MouseWheel\|MouseButton" ../winit/src/platform_impl/android/mod.rs | head -n 120
-          exit 1
+      
       - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
@@ -555,6 +545,154 @@ jobs:
               toml_text = toml_text.rstrip() + f"\n\n{patch_header}\n{patch_block}\n"
           cargo_toml.write_text(toml_text, encoding="utf-8")
           print(f"Patched craft-libs ({len(patch_lines)} crates) at {rev} successfully")
+          PY
+      - name: Patch winit for Android mouse wheel and right-click
+        if: steps.ver.outputs.skip != 'true'
+        working-directory: src
+        run: |
+          python3 - <<'PY'
+          import re, subprocess
+          from pathlib import Path
+
+          rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4"
+          winit_dir = Path("../winit")
+          if not winit_dir.exists():
+              subprocess.check_call(["git", "init", str(winit_dir)])
+              subprocess.check_call(["git", "-C", str(winit_dir), "remote", "add", "origin", "https://github.com/storytold/winit.git"])
+              subprocess.check_call(["git", "-C", str(winit_dir), "fetch", "--depth", "1", "origin", rev])
+              subprocess.check_call(["git", "-C", str(winit_dir), "checkout", "FETCH_HEAD"])
+
+          mod_rs = winit_dir / "src/platform_impl/android/mod.rs"
+          code = mod_rs.read_text(encoding="utf-8")
+
+          old_block = """                let phase = match motion_event.action() {
+                              MotionAction::Down | MotionAction::PointerDown => {
+                                  Some(event::TouchPhase::Started)
+                              },
+                              MotionAction::Up | MotionAction::PointerUp => Some(event::TouchPhase::Ended),
+                              MotionAction::Move => Some(event::TouchPhase::Moved),
+                              MotionAction::Cancel => Some(event::TouchPhase::Cancelled),
+                              _ => {
+                                  None // TODO mouse events
+                              },
+                          };"""
+
+          new_block = """                if motion_event.action() == MotionAction::Scroll {
+                              let pointer = motion_event.pointer_at_index(0);
+                              let position = PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ };
+                              let h = pointer.axis_value(android_activity::input::Axis::Hscroll);
+                              let v = pointer.axis_value(android_activity::input::Axis::Vscroll);
+                              if h != 0.0 || v != 0.0 {
+                                  callback(
+                                      event::Event::WindowEvent {
+                                          window_id,
+                                          event: event::WindowEvent::CursorMoved { device_id, position },
+                                      },
+                                      &RootAEL,
+                                  );
+                                  callback(
+                                      event::Event::WindowEvent {
+                                          window_id,
+                                          event: event::WindowEvent::MouseWheel {
+                                              device_id,
+                                              delta: event::MouseScrollDelta::LineDelta(h, v),
+                                              phase: event::TouchPhase::Moved,
+                                          },
+                                      },
+                                      &RootAEL,
+                                  );
+                              }
+                              return input_status;
+                          }
+                          if motion_event.action() == MotionAction::HoverMove {
+                              let pointer = motion_event.pointer_at_index(0);
+                              let position = PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ };
+                              callback(
+                                  event::Event::WindowEvent {
+                                      window_id,
+                                      event: event::WindowEvent::CursorMoved { device_id, position },
+                                  },
+                                  &RootAEL,
+                              );
+                              return input_status;
+                          }
+                          static RIGHT_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                          let is_right_btn = motion_event.button_state().secondary();
+                          if matches!(motion_event.action(), MotionAction::Down | MotionAction::PointerDown) && is_right_btn {
+                              RIGHT_DOWN.store(true, std::sync::atomic::Ordering::Relaxed);
+                              let pointer = motion_event.pointer_at_index(motion_event.pointer_index());
+                              let position = PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ };
+                              callback(
+                                  event::Event::WindowEvent {
+                                      window_id,
+                                      event: event::WindowEvent::CursorMoved { device_id, position },
+                                  },
+                                  &RootAEL,
+                              );
+                              callback(
+                                  event::Event::WindowEvent {
+                                      window_id,
+                                      event: event::WindowEvent::MouseInput {
+                                          device_id,
+                                          state: event::ElementState::Pressed,
+                                          button: event::MouseButton::Right,
+                                      },
+                                  },
+                                  &RootAEL,
+                              );
+                              return input_status;
+                          }
+                          if RIGHT_DOWN.load(std::sync::atomic::Ordering::Relaxed) {
+                              let pointer = motion_event.pointer_at_index(motion_event.pointer_index());
+                              let position = PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ };
+                              callback(
+                                  event::Event::WindowEvent {
+                                      window_id,
+                                      event: event::WindowEvent::CursorMoved { device_id, position },
+                                  },
+                                  &RootAEL,
+                              );
+                              if matches!(motion_event.action(), MotionAction::Up | MotionAction::PointerUp | MotionAction::Cancel) {
+                                  RIGHT_DOWN.store(false, std::sync::atomic::Ordering::Relaxed);
+                                  callback(
+                                      event::Event::WindowEvent {
+                                          window_id,
+                                          event: event::WindowEvent::MouseInput {
+                                              device_id,
+                                              state: event::ElementState::Released,
+                                              button: event::MouseButton::Right,
+                                          },
+                                      },
+                                      &RootAEL,
+                                  );
+                              }
+                              return input_status;
+                          }
+                          let phase = match motion_event.action() {
+                              MotionAction::Down | MotionAction::PointerDown => {
+                                  Some(event::TouchPhase::Started)
+                              },
+                              MotionAction::Up | MotionAction::PointerUp => Some(event::TouchPhase::Ended),
+                              MotionAction::Move => Some(event::TouchPhase::Moved),
+                              MotionAction::Cancel => Some(event::TouchPhase::Cancelled),
+                              _ => {
+                                  None // TODO mouse events
+                              },
+                          };"""
+
+          assert old_block in code, "MotionAction match block not found in winit android/mod.rs"
+          code = code.replace(old_block, new_block, 1)
+          mod_rs.write_text(code, encoding="utf-8")
+
+          cargo_toml = Path("Cargo.toml")
+          toml_text = cargo_toml.read_text(encoding="utf-8")
+          # 依 Cargo.toml 裡實際使用的 URL 決定 [patch] key
+          url = "https://github.com/storytold/winit.git" if "storytold/winit.git" in toml_text else "https://github.com/storytold/winit"
+          patch_header = f'[patch."{url}"]'
+          if patch_header not in toml_text:
+              toml_text = toml_text.rstrip() + f'\n\n{patch_header}\nwinit = {{ path = "../winit" }}\n'
+              cargo_toml.write_text(toml_text, encoding="utf-8")
+          print(f"Patched winit at {rev} with {patch_header}")
           PY
       - uses: actions/setup-java@v4
         if: steps.ver.outputs.skip != 'true'
