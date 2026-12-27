@@ -416,11 +416,10 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
-          echo "=== 1. vendor/ contents & apps/wordcraft-android/Cargo.toml ==="
-          ls -la vendor/ 2>/dev/null || echo "no vendor dir"
-          cat apps/wordcraft-android/Cargo.toml
-          echo "=== 2. lib.rs event loop & Touch/Mouse handling ==="
-          nl -ba apps/wordcraft-android/src/lib.rs | sed -n '165,245p'
+          echo "=== 1. winit / egui-winit / android-activity versions ==="
+          grep -A 2 '^name = "winit"$\|^name = "egui-winit"$\|^name = "android-activity"$' Cargo.lock
+          echo "=== 2. lib.rs filter_touch call site ==="
+          grep -n -C 5 "filter_touch\|pollScroll\|pollRightClick" apps/wordcraft-android/src/lib.rs
           exit 1
       - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
