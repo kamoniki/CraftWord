@@ -243,12 +243,12 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
-          echo "=== 1. dialogs_lists.rs (lines 25-65) ==="
-          nl -ba crates/ui-egui/src/dialogs/dialogs_lists.rs | sed -n '25,65p'
-          echo "=== 2. ribbon/home.rs (lines 425-475) ==="
-          nl -ba crates/ui-egui/src/ribbon/home.rs | sed -n '425,475p'
-          echo "=== 3. smooth_scroll_delta / raw_scroll_delta in ui-egui ==="
-          grep -rn "scroll_delta\|scroll_wheel\|smooth_scroll" crates/ui-egui/src/ | head -n 40
+          echo "=== 1. lib.rs wheel() & touch scroll ==="
+          grep -n -C 8 "fn wheel\|Mode::Scroll\|Event::MouseWheel" apps/wordcraft-android/src/lib.rs
+          echo "=== 2. para.rs numberedParen / outline / legal ==="
+          grep -n -C 15 '"numberedParen"\|"lowerLetterDot"' crates/engine/src/cmd/para.rs || grep -rn -C 8 '"numberedParen"' crates/
+          echo "=== 3. section.rs taiwaneseCounting / chineseCounting ==="
+          grep -n -C 5 "TaiwaneseCounting\|ChineseCounting\|IdeographTraditional" crates/doc/src/section.rs | head -n 40
           exit 1
       - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
