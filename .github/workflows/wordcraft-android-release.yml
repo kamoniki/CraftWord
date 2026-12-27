@@ -681,6 +681,15 @@ jobs:
                           };"""
 
           assert old_block in code, "MotionAction match block not found in winit android/mod.rs"
+
+          # 從原檔原本的 callback(..., <arg>) 自動抓出真正的 ActiveEventLoop 參數
+          after_block = code.split(old_block, 1)[1]
+          cb_m = re.search(r'callback\([\s\S]*?,\s*(&[A-Za-z0-9_.()]+)\s*,?\s*\)', after_block)
+          assert cb_m, "Could not detect callback event-loop argument in winit android/mod.rs"
+          ael_arg = cb_m.group(1)
+          print(f"Detected winit callback event-loop arg: {ael_arg}")
+          new_block = new_block.replace("&RootAEL", ael_arg)
+
           code = code.replace(old_block, new_block, 1)
           mod_rs.write_text(code, encoding="utf-8")
 
