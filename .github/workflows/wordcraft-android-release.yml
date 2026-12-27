@@ -412,6 +412,15 @@ jobs:
           dl_path.write_text(dl, encoding="utf-8")
           print("Patched dialogs_lists.rs successfully")
           PY
+      - name: Inspect winit-android mouse events
+        if: steps.ver.outputs.skip != 'true'
+        working-directory: src
+        run: |
+          echo "=== 1. winit-android scroll & button handling ==="
+          grep -rn "Scroll\|MouseWheel\|Secondary\|BUTTON_SECONDARY\|ButtonState\|Source::Mouse" vendor/winit-android/src/ | head -n 50
+          echo "=== 2. WordCraftActivity class header & event overrides ==="
+          grep -n "extends\|override\|@Override\|dispatch" packaging/android/java/ai/storyteller/wordcraft/WordCraftActivity.java
+          exit 1
       - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
