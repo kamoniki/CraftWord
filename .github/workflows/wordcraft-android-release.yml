@@ -416,10 +416,12 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
-          echo "=== 1. winit / egui-winit / android-activity versions ==="
-          grep -A 2 '^name = "winit"$\|^name = "egui-winit"$\|^name = "android-activity"$' Cargo.lock
-          echo "=== 2. lib.rs filter_touch call site ==="
-          grep -n -C 5 "filter_touch\|pollScroll\|pollRightClick" apps/wordcraft-android/src/lib.rs
+          git init ../winit
+          git -C ../winit remote add origin https://github.com/storytold/winit.git
+          git -C ../winit fetch --depth 1 origin 60d49bec0ab21a0f085dd0f89587771d42fdeda4
+          git -C ../winit checkout FETCH_HEAD
+          echo "=== winit android MotionEvent handling ==="
+          grep -n -C 15 "MotionAction::\|TouchPhase::\|MouseWheel\|MouseButton" ../winit/src/platform_impl/android/mod.rs | head -n 120
           exit 1
       - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
