@@ -243,12 +243,12 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
-          echo "=== 1. android.page_rect & MouseWheel in crates ==="
-          grep -rn "android\.page_rect\|MouseWheel\|scroll_wheel\|wheel_scroll" crates/ui-egui/src/ | head -n 60
-          echo "=== 2. Numbering dropdown (Restart at 1 / I. II. III.) ==="
-          grep -rn "Restart at 1\|I\. II\. III\." crates/ | head -n 40
-          echo "=== 3. numFmt / numbering formatting ==="
-          grep -rn "upperRoman\|chineseCounting\|taiwaneseCounting\|ideographTraditional\|enum NumFmt\|fn format_number\|fn num_fmt" crates/ | head -n 60
+          echo "=== 1. dialogs_lists.rs (lines 25-65) ==="
+          nl -ba crates/ui-egui/src/dialogs/dialogs_lists.rs | sed -n '25,65p'
+          echo "=== 2. ribbon/home.rs (lines 425-475) ==="
+          nl -ba crates/ui-egui/src/ribbon/home.rs | sed -n '425,475p'
+          echo "=== 3. smooth_scroll_delta / raw_scroll_delta in ui-egui ==="
+          grep -rn "scroll_delta\|scroll_wheel\|smooth_scroll" crates/ui-egui/src/ | head -n 40
           exit 1
       - name: Patch localized font names in user.rs
         if: steps.ver.outputs.skip != 'true'
