@@ -116,7 +116,18 @@ jobs:
           mkdir -p "$RUNNER_TEMP/layer"
           tar xzf ../fork/android-layer/wordcraft-android-layer.tar.gz -C "$RUNNER_TEMP/layer"
           python3 "$RUNNER_TEMP/layer/apply_layer.py"
-
+      - name: Inspect font list UI and i18n paths
+        if: steps.ver.outputs.skip != 'true'
+        working-directory: src
+        run: |
+          echo "=== All Fonts / Recently Used Fonts ==="
+          grep -rn "All Fonts\|Recently Used Fonts" crates/ apps/ 2>/dev/null || true
+          echo "=== user.rs fontdb & local_names ==="
+          grep -rn "local_names\|user_fonts\|fontdb" crates/ui-egui/ crates/fonts/src/fontdb/ 2>/dev/null | head -n 40 || true
+          echo "=== CRAFT_I18N_DIR & locale files ==="
+          grep -rn "CRAFT_I18N_DIR" crates/ apps/ 2>/dev/null || true
+          find . -maxdepth 4 \( -iname "*i18n*" -o -iname "*zh*" -o -iname "*.ftl" -o -iname "*.po" \) \
+            ! -path "./.git/*" ! -path "./target/*" | head -n 40
       - name: Patch Android IME, scrollbar touch, mouse wheel, right-click, and Asian list styles
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
