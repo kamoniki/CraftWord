@@ -108,7 +108,19 @@ jobs:
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
-
+          
+      - name: Check out craft-i18n (translations)
+        if: steps.ver.outputs.skip != 'true'
+        run: |
+          I18N_REV=$(tr -d '[:space:]' < src/craft-i18n.rev)
+          echo "Checking out craft-i18n at $I18N_REV"
+          git init "$RUNNER_TEMP/craft-i18n"
+          git -C "$RUNNER_TEMP/craft-i18n" remote add origin https://github.com/storytold/craft-i18n.git
+          git -C "$RUNNER_TEMP/craft-i18n" fetch --depth 1 origin "$I18N_REV"
+          git -C "$RUNNER_TEMP/craft-i18n" checkout FETCH_HEAD
+          echo "=== Available zh locales ==="
+          find "$RUNNER_TEMP/craft-i18n" -maxdepth 3 -iname "*zh*" || true
+          echo "CRAFT_I18N_DIR=$RUNNER_TEMP/craft-i18n" >> "$GITHUB_ENV"
       - name: Add the Android layer on top of upstream
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
@@ -116,18 +128,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/layer"
           tar xzf ../fork/android-layer/wordcraft-android-layer.tar.gz -C "$RUNNER_TEMP/layer"
           python3 "$RUNNER_TEMP/layer/apply_layer.py"
-      - name: Inspect font list UI and i18n paths
-        if: steps.ver.outputs.skip != 'true'
-        working-directory: src
-        run: |
-          echo "=== All Fonts / Recently Used Fonts ==="
-          grep -rn "All Fonts\|Recently Used Fonts" crates/ apps/ 2>/dev/null || true
-          echo "=== user.rs fontdb & local_names ==="
-          grep -rn "local_names\|user_fonts\|fontdb" crates/ui-egui/ crates/fonts/src/fontdb/ 2>/dev/null | head -n 40 || true
-          echo "=== CRAFT_I18N_DIR & locale files ==="
-          grep -rn "CRAFT_I18N_DIR" crates/ apps/ 2>/dev/null || true
-          find . -maxdepth 4 \( -iname "*i18n*" -o -iname "*zh*" -o -iname "*.ftl" -o -iname "*.po" \) \
-            ! -path "./.git/*" ! -path "./target/*" | head -n 40
+
       - name: Patch Android IME, scrollbar touch, mouse wheel, right-click, and Asian list styles
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
@@ -265,6 +266,13 @@ jobs:
 
           old_typed_loop = '        while IME_BRIDGE && let Some(text) = read_string(&self.android, "pollTyped").filter(|t| !t.is_empty()) {'
           new_typed_loop = '''        let ppp = ctx.pixels_per_point().max(1.0);
+          ctx.style_mut(|s| {
+            s.spacing.scroll.floating = false;
+            s.spacing.scroll.bar_width = 14.0;
+            s.spacing.scroll.handle_min_length = 48.0;
+            s.spacing.scroll.bar_inner_margin = 4.0;
+            s.spacing.scroll.bar_outer_margin = 2.0;
+        });
               while let Some(s) = read_string(&self.android, "pollScroll").filter(|s| !s.is_empty()) {
                   let mut it = s.split(',');
                   let vy: f32 = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
