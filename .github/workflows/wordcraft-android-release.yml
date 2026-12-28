@@ -266,13 +266,15 @@ jobs:
 
           old_typed_loop = '        while IME_BRIDGE && let Some(text) = read_string(&self.android, "pollTyped").filter(|t| !t.is_empty()) {'
           new_typed_loop = '''        let ppp = ctx.pixels_per_point().max(1.0);
-          ctx.style_mut(|s| {
-            s.spacing.scroll.floating = false;
-            s.spacing.scroll.bar_width = 14.0;
-            s.spacing.scroll.handle_min_length = 48.0;
-            s.spacing.scroll.bar_inner_margin = 4.0;
-            s.spacing.scroll.bar_outer_margin = 2.0;
-          });
+          for theme in [egui::Theme::Light, egui::Theme::Dark] {
+            ctx.style_mut_of(theme, |s| {
+              s.spacing.scroll.floating = false;
+              s.spacing.scroll.bar_width = 14.0;
+              s.spacing.scroll.handle_min_length = 48.0;
+              s.spacing.scroll.bar_inner_margin = 4.0;
+              s.spacing.scroll.bar_outer_margin = 2.0;
+            });
+          }
               while let Some(s) = read_string(&self.android, "pollScroll").filter(|s| !s.is_empty()) {
                   let mut it = s.split(',');
                   let vy: f32 = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
