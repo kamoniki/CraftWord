@@ -272,7 +272,7 @@ jobs:
             s.spacing.scroll.handle_min_length = 48.0;
             s.spacing.scroll.bar_inner_margin = 4.0;
             s.spacing.scroll.bar_outer_margin = 2.0;
-        });
+          });
               while let Some(s) = read_string(&self.android, "pollScroll").filter(|s| !s.is_empty()) {
                   let mut it = s.split(',');
                   let vy: f32 = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
