@@ -133,12 +133,10 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
-          echo "=== families_in / generation in crates/fonts ==="
-          grep -rn "fn families_in\|fn generation\|generation\." crates/fonts/src/
-          echo "=== catalog.rs (families_in) ==="
-          grep -n -A 25 "fn families_in" crates/fonts/src/fontdb/catalog.rs || true
-          echo "=== user.rs (generation / add_user_font) ==="
-          grep -n -C 5 "generation\|families" crates/fonts/src/fontdb/user.rs | head -n 60 || true
+          echo "=== families() & localized_names() ==="
+          grep -rn -A 15 "pub fn families(\|pub fn localized_names(" crates/fonts/src/
+          echo "=== font dropdown callers ==="
+          grep -rn "\.families()\|east_asian_families" crates/ui-egui/src/
           
       - name: Patch Android IME, scrollbar touch, mouse wheel, right-click, and Asian list styles
         if: steps.ver.outputs.skip != 'true'
