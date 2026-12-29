@@ -133,10 +133,14 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
-          echo "=== Font family dropdown references ==="
-          grep -rn "local_names\|font_families\|user_fonts" crates/ui-egui/ crates/fonts/ | head -n 60
-          echo "=== Touch to wheel in lib.rs ==="
-          grep -n -C 15 "page.filter" apps/wordcraft-android/src/lib.rs
+          echo "=== previews.rs ==="
+          nl -ba crates/ui-egui/src/previews.rs | sed -n '1,120p'
+          echo "=== app/commands.rs (refresh_user_fonts) ==="
+          nl -ba crates/ui-egui/src/app/commands.rs | sed -n '480,520p'
+          echo "=== lib.rs (page & fingers) ==="
+          nl -ba apps/wordcraft-android/src/lib.rs | sed -n '170,210p'
+          grep -n -C 5 "refresh_user_fonts" apps/wordcraft-android/src/lib.rs || true
+          
       - name: Patch Android IME, scrollbar touch, mouse wheel, right-click, and Asian list styles
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
