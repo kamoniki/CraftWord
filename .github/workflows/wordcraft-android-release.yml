@@ -129,15 +129,6 @@ jobs:
           tar xzf ../fork/android-layer/wordcraft-android-layer.tar.gz -C "$RUNNER_TEMP/layer"
           python3 "$RUNNER_TEMP/layer/apply_layer.py"
 
-      - name: Inspect Android services and user_font_refresh
-        if: steps.ver.outputs.skip != 'true'
-        working-directory: src
-        run: |
-          echo "=== prefs.rs user_font_refresh ==="
-          sed -n '275,320p' apps/wordcraft/src/prefs.rs || true
-          echo "=== Android Services / Catalog ==="
-          grep -rn -C 5 "Services\|Catalog\|user_fonts\|refresh_user_fonts" apps/wordcraft-android/src/ || true  
-
       - name: Patch Android IME, scrollbar touch, mouse wheel, right-click, and Asian list styles
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
@@ -259,7 +250,7 @@ jobs:
           rs = rs_path.read_text(encoding="utf-8")
 
           old_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos)))"
-          new_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos) && pos.x < rect.max.x - 32.0 && pos.y < rect.max.y - 24.0 && ctx.layer_id_at(*pos).is_none_or(|l| matches!(l.order, egui::Order::Background | egui::Order::Middle))))"
+          new_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos) && pos.x < rect.max.x - 56.0 && pos.y < rect.max.y - 48.0 && ctx.layer_id_at(*pos).is_none_or(|l| matches!(l.order, egui::Order::Background | egui::Order::Middle))))"
           assert old_rect in rs, "page.filter rect check not found"
           rs = rs.replace(old_rect, new_rect, 1)
 
@@ -278,7 +269,7 @@ jobs:
           for theme in [egui::Theme::Light, egui::Theme::Dark] {
             ctx.style_mut_of(theme, |s| {
               s.spacing.scroll.floating = false;
-              s.spacing.scroll.bar_width = 14.0;
+              s.spacing.scroll.bar_width = 18.0;
               s.spacing.scroll.handle_min_length = 48.0;
               s.spacing.scroll.bar_inner_margin = 4.0;
               s.spacing.scroll.bar_outer_margin = 2.0;
@@ -463,6 +454,54 @@ jobs:
 
           p.write_text(text, encoding="utf-8")
           print("Patched user.rs successfully")
+          PY
+
+      - name: Patch Android user font catalog refresh
+        if: steps.ver.outputs.skip != 'true'
+        working-directory: src
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          # 1. 在 WordApp 上新增一個公開方法，將使用者字型資料夾註冊進 Catalog::global() 並重新掃描
+          fb_path = Path("crates/ui-egui/src/widgets/font_box.rs")
+          fb = fb_path.read_text(encoding="utf-8")
+          old_fn = "    pub(crate) fn font_catalog(&self) -> Arc<Catalog> {"
+          new_fn = """    pub fn register_user_font_dir(dir: &std::path::Path) {
+              let catalog = Catalog::global().clone();
+              catalog.set_app_dirs(vec![dir.to_path_buf()]);
+              catalog.rescan();
+          }
+
+              pub(crate) fn font_catalog(&self) -> Arc<Catalog> {"""
+          assert old_fn in fb, "font_catalog not found in font_box.rs"
+          fb = fb.replace(old_fn, new_fn, 1)
+          fb_path.write_text(fb, encoding="utf-8")
+
+          # 2. 在 Android 啟動載入與 refresh_user_fonts 中呼叫 register_user_font_dir
+          rs_path = Path("apps/wordcraft-android/src/lib.rs")
+          rs = rs_path.read_text(encoding="utf-8")
+
+          old_load = "        let (loaded, skipped) = wordcraft_fonts::FontDb::global().load_user_fonts(&fonts_dir);"
+          new_load = old_load + "\n        WordApp::register_user_font_dir(&fonts_dir);"
+          assert old_load in rs, "load_user_fonts call not found in lib.rs"
+          rs = rs.replace(old_load, new_load, 1)
+
+          old_svc = "            let services = Services::default();"
+          new_svc = """            let fonts_for_refresh = private.as_ref().map(|dir| dir.join("fonts"));
+                      let services = Services {
+                          refresh_user_fonts: Some(Box::new(move || {
+                              if let Some(dir) = &fonts_for_refresh {
+                                  WordApp::register_user_font_dir(dir);
+                              }
+                          })),
+                          ..Services::default()
+                      };"""
+          assert old_svc in rs, "Services::default() not found in lib.rs"
+          rs = rs.replace(old_svc, new_svc, 1)
+
+          rs_path.write_text(rs, encoding="utf-8")
+          print("Patched Android user font catalog refresh successfully")
           PY
 
       - name: Patch craft-libs UI fonts for Android CJK
