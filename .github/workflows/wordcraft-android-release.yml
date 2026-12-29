@@ -129,14 +129,16 @@ jobs:
           tar xzf ../fork/android-layer/wordcraft-android-layer.tar.gz -C "$RUNNER_TEMP/layer"
           python3 "$RUNNER_TEMP/layer/apply_layer.py"
 
-      - name: Inspect font_catalog and UserFont
+      - name: Inspect Catalog::global
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
-          echo "=== fn font_catalog ==="
-          grep -rn -A 35 "fn font_catalog" crates/ui-egui/src/
-          echo "=== struct UserFont ==="
-          grep -rn -A 15 "pub struct UserFont" crates/fonts/src/  
+          echo "=== Catalog in src ==="
+          grep -rn "Catalog::global\|fn global(" crates/ui-egui/src/ || true
+          echo "=== font_box.rs top ==="
+          sed -n '1,40p' crates/ui-egui/src/widgets/font_box.rs
+          echo "=== refresh_user_fonts callers ==="
+          grep -rn "refresh_user_fonts" crates/ apps/ || true  
 
       - name: Patch Android IME, scrollbar touch, mouse wheel, right-click, and Asian list styles
         if: steps.ver.outputs.skip != 'true'
