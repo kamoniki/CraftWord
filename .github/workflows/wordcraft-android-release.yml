@@ -129,14 +129,14 @@ jobs:
           tar xzf ../fork/android-layer/wordcraft-android-layer.tar.gz -C "$RUNNER_TEMP/layer"
           python3 "$RUNNER_TEMP/layer/apply_layer.py"
 
-      - name: Inspect font menu and user font list
+      - name: Inspect font_catalog and UserFont
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
-          echo "=== user_fonts in crates/fonts ==="
-          grep -rn "fn user_fonts\|pub fn .*user" crates/fonts/src/
-          echo "=== font menu / Add Font ==="
-          grep -rn -C 6 "Add Font\|font_shown" crates/ui-egui/src/ribbon/ crates/ui-egui/src/widgets/ 2>/dev/null || true  
+          echo "=== fn font_catalog ==="
+          grep -rn -A 35 "fn font_catalog" crates/ui-egui/src/
+          echo "=== struct UserFont ==="
+          grep -rn -A 15 "pub struct UserFont" crates/fonts/src/  
 
       - name: Patch Android IME, scrollbar touch, mouse wheel, right-click, and Asian list styles
         if: steps.ver.outputs.skip != 'true'
