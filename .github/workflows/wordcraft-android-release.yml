@@ -128,15 +128,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/layer"
           tar xzf ../fork/android-layer/wordcraft-android-layer.tar.gz -C "$RUNNER_TEMP/layer"
           python3 "$RUNNER_TEMP/layer/apply_layer.py"
-
-      - name: Inspect font dropdown UI and touch scroll logic
-        if: steps.ver.outputs.skip != 'true'
-        working-directory: src
-        run: |
-          echo "=== families() & localized_names() ==="
-          grep -rn -A 15 "pub fn families(\|pub fn localized_names(" crates/fonts/src/
-          echo "=== font dropdown callers ==="
-          grep -rn "\.families()\|east_asian_families" crates/ui-egui/src/
           
       - name: Patch Android IME, scrollbar touch, mouse wheel, right-click, and Asian list styles
         if: steps.ver.outputs.skip != 'true'
@@ -259,7 +250,7 @@ jobs:
           rs = rs_path.read_text(encoding="utf-8")
 
           old_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos)))"
-          new_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos) && pos.x < rect.max.x - 32.0 && pos.y < rect.max.y - 24.0))"
+          new_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos) && pos.x < rect.max.x - 32.0 && pos.y < rect.max.y - 24.0 && ctx.layer_id_at(*pos).is_none_or(|l| matches!(l.order, egui::Order::Background | egui::Order::Middle))))"
           assert old_rect in rs, "page.filter rect check not found"
           rs = rs.replace(old_rect, new_rect, 1)
 
