@@ -133,13 +133,12 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
         run: |
-          echo "=== previews.rs ==="
-          nl -ba crates/ui-egui/src/previews.rs | sed -n '1,120p'
-          echo "=== app/commands.rs (refresh_user_fonts) ==="
-          nl -ba crates/ui-egui/src/app/commands.rs | sed -n '480,520p'
-          echo "=== lib.rs (page & fingers) ==="
-          nl -ba apps/wordcraft-android/src/lib.rs | sed -n '170,210p'
-          grep -n -C 5 "refresh_user_fonts" apps/wordcraft-android/src/lib.rs || true
+          echo "=== families_in / generation in crates/fonts ==="
+          grep -rn "fn families_in\|fn generation\|generation\." crates/fonts/src/
+          echo "=== catalog.rs (families_in) ==="
+          grep -n -A 25 "fn families_in" crates/fonts/src/fontdb/catalog.rs || true
+          echo "=== user.rs (generation / add_user_font) ==="
+          grep -n -C 5 "generation\|families" crates/fonts/src/fontdb/user.rs | head -n 60 || true
           
       - name: Patch Android IME, scrollbar touch, mouse wheel, right-click, and Asian list styles
         if: steps.ver.outputs.skip != 'true'
