@@ -1,0 +1,164 @@
+/* fontMenu.css */
+.font-menu-panel {
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  max-height: 360px;
+  background: #ffffff;
+  border: 1px solid #d4d4d8;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+  overflow: hidden;
+  user-select: none;
+}
+
+.font-list-wrapper {
+  position: relative;
+  flex: 1;
+  min-height: 0; /* 關鍵：允許 flex 子層正確捲動 */
+}
+
+.font-list-scroll {
+  height: 100%;
+  max-height: 300px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  touch-action: pan-y;              /* 恢復手指上下滑動捲動清單 */
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;     /* 滑到底不帶動外層頁面捲動 */
+  padding-right: 22px;              /* 留空間給右側捲軸熱區，避免遮擋文字 */
+  scrollbar-width: none;            /* Firefox 隱藏原生捲軸 */
+}
+
+.font-list-scroll::-webkit-scrollbar {
+  display: none;                    /* Chrome/Safari 隱藏原生捲軸，改用自訂熱區 */
+}
+
+.font-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  border-bottom: 1px solid #f4f4f5;
+  transition: background-color 0.12s ease;
+}
+
+.font-list-item:hover {
+  background-color: #f4f4f5;
+}
+
+.font-list-item.is-selected {
+  background-color: #e0f2fe;
+  color: #0369a1;
+}
+
+.font-item-name {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.font-item-preview {
+  font-size: 15px;
+  color: #52525b;
+  flex-shrink: 0;
+}
+
+/* 右側獨立捲軸拖曳熱區（寬度 20px，不覆蓋清單中間與左側） */
+.custom-scrollbar-track {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  bottom: 4px;
+  width: 20px;
+  display: flex;
+  justify-content: center;
+  touch-action: none;               /* 只有捲軸本身攔截觸控用於精準拖曳 */
+  cursor: grab;
+  z-index: 2;
+}
+
+.custom-scrollbar-track:active {
+  cursor: grabbing;
+}
+
+.custom-scrollbar-thumb {
+  width: 6px;
+  border-radius: 999px;
+  background-color: rgba(113, 113, 122, 0.45);
+  pointer-events: auto;
+  will-change: transform;
+}
+
+.custom-scrollbar-track:hover .custom-scrollbar-thumb,
+.custom-scrollbar-track:active .custom-scrollbar-thumb {
+  background-color: rgba(63, 63, 70, 0.72);
+}
+
+/* 「新增字型」固定底部列（sticky footer） */
+.font-menu-footer {
+  flex-shrink: 0;
+  border-top: 1px solid #e4e4e7;
+  background: #fafafa;
+  padding: 8px 12px;
+}
+
+.add-font-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px dashed #a1a1aa;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #27272a;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.add-font-btn:hover {
+  background: #f4f4f5;
+}
+
+/* 編輯器選取區與浮動選單 */
+.editor-surface {
+  user-select: text;                /* 確保文字區永遠可選取 */
+  -webkit-user-select: text;
+  line-height: 1.75;
+  padding: 16px;
+  min-height: 220px;
+  border: 1px solid #d4d4d8;
+  border-radius: 10px;
+  outline: none;
+}
+
+.selection-menu {
+  position: fixed;
+  display: none;
+  gap: 4px;
+  padding: 6px;
+  background: #18181b;
+  color: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+  z-index: 9999;
+}
+
+.selection-menu button {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #ffffff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.selection-menu button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
