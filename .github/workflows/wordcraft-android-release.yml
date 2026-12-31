@@ -653,22 +653,13 @@ jobs:
           rows_code = rows_code.replace(old_within, new_within, 1)
 
           # 3. 在清單 Stack 下方加入固定置底的 Add Font… 按鈕列
+          # 3. 在清單 Stack 下方加入固定置底的 Add Font… 按鈕列
           m_footer = re.search(
-              r'Row::new\(\)\.least_height\(LeastHeight::Points\(height\.max\(column\)\)\)\.show\(ui,\s*\|\s*ui,\s*_\|\s*\{\s*Stack::new\(\)\.sizing\(width\)\.room_height\(height\)\.show\(ui,\s*\|\s*ui,\s*_\|\s*list\(ui\)\);\s*\}\);\s*\}\);',
+              r'Row::new\(\)\.least_height\(LeastHeight::Points\(height\)\)\.show\(ui,\s*\|\s*ui,\s*_\|\s*\{\s*Stack::new\(\)\.sizing\(width\)\.room_height\(height\)\.show\(ui,\s*\|\s*ui,\s*_\|\s*list\(ui\)\);\s*\}\);\s*\}\);',
               rows_code,
               re.S,
           )
-          if not m_footer:
-           print("=== rows.rs list(ui) / Stack::new context ===")
-           lines = rows_code.splitlines()
-           for i, line in enumerate(lines):
-               if "list(ui)" in line or "room_height(" in line or "least_height(" in line:
-                   start = max(0, i - 4)
-                   end = min(len(lines), i + 6)
-                   print(f"--- around line {i+1} ---")
-                   for j in range(start, end):
-                       print(f"{j+1}: {lines[j]}")
-           raise SystemExit("list footer anchor not found in rows.rs (preview printed)")
+          assert m_footer, "list footer anchor not found in rows.rs"
           new_footer = m_footer.group(0) + """
                       if plain && !actions.is_empty() {
                           Divider::horizontal().show(ui);
