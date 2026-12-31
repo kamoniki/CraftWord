@@ -611,8 +611,119 @@ jobs:
           if patch_header in toml_text:
               toml_text = toml_text.replace(patch_header, f"{patch_header}\n{patch_block}", 1)
           else:
-              toml_text = toml_text.rstrip() + f"\n\n{patch_header}\n{patch_block}\n"
+              toml_text = toml_text.rstrip() + f"\n\n{patch_header}\n{patch_block}\n"          
           cargo_toml.write_text(toml_text, encoding="utf-8")
+          # --- Patch font-manager picker: rank.rs (繁中優先) ---
+          rank_rs = libs_dir / "crates/font-manager/src/picker/rank.rs"
+          rank_code = rank_rs.read_text(encoding="utf-8")
+          
+          old_const = "const EAST_ASIAN_CODE_PAGES: u32 = 0b1_1111 << 17;"
+          new_const = old_const + """
+          /// Windows Traditional Chinese code page bit (bit 20) of `ulCodePageRange1`.
+          const TRADITIONAL_CHINESE_CODE_PAGE: u32 = 1 << 20;
+          
+          fn is_traditional_chinese(language: &str) -> bool {
+              matches!(craft_i18n::han(language), Some(Han::Traditional))
+          }
+          
+          /// 0 = distinct zh-TW / zh-Hant / zh-HK name, 1 = TC code page (bit 20), 2 = other CJK.
+          fn traditional_chinese_priority(info: &Info) -> u8 {
+              let has_tc_name = info.localized.iter().any(|n| {
+                  !n.name.eq_ignore_ascii_case(&info.regular.family)
+                      && n.language
+                          .as_deref()
+                          .is_some_and(|tag| matches!(language_distance(tag, "zh-TW"), Some(0..=2)))
+              });
+              let has_tc_code_page = info.regular.code_pages[0] & TRADITIONAL_CHINESE_CODE_PAGE != 0;
+              if has_tc_name {
+                  0
+              } else if has_tc_code_page {
+                  1
+              } else {
+                  2
+              }
+          }"""
+          assert old_const in rank_code, "EAST_ASIAN_CODE_PAGES not found in rank.rs"
+          rank_code = rank_code.replace(old_const, new_const, 1)
+          
+          old_group = """    rows.iter()
+                  .zip(held)
+                  .filter(|(r, held)| held.unwrap_or_else(|| matches!(read(&r.family), Some(FontRead::Scripts(scripts)) if scripts.contains(&script))))
+                  .map(|(r, _)| FamilyRow { language_group: true, emoji: false, ..r.clone() })
+                  .collect()"""
+          new_group = """    let mut group: Vec<FamilyRow> = rows
+                  .iter()
+                  .zip(held)
+                  .filter(|(r, held)| held.unwrap_or_else(|| matches!(read(&r.family), Some(FontRead::Scripts(scripts)) if scripts.contains(&script))))
+                  .map(|(r, _)| FamilyRow { language_group: true, emoji: false, ..r.clone() })
+                  .collect();
+              if is_traditional_chinese(language) {
+                  group.sort_by_key(|r| infos.families.get(&r.family).map_or(2, traditional_chinese_priority));
+              }
+              group"""
+          assert old_group in rank_code, "language_group collect block not found in rank.rs"
+          rank_code = rank_code.replace(old_group, new_group, 1)
+          
+          # 瀏覽模式改用顯示名稱排序（繁中名稱會一起照語系規則排序）
+          old_sort = "let (a_name, b_name) = if browse { (&a.family, &b.family) } else { (&a.shown, &b.shown) };"
+          new_sort = "let (a_name, b_name) = (&a.shown, &b.shown);"
+          assert old_sort in rank_code, "browse sort line not found in rank.rs"
+          rank_code = rank_code.replace(old_sort, new_sort, 1)
+          
+          rank_rs.write_text(rank_code, encoding="utf-8")
+          print("Patched font-manager picker/rank.rs successfully")
+          
+          # --- Patch font-manager picker: rows.rs (Add Font… 固定置底 + 移除 Sample 欄) ---
+          rows_rs = libs_dir / "crates/font-manager/src/picker/rows.rs"
+          rows_code = rows_rs.read_text(encoding="utf-8")
+          
+          # 1. 將 Slot::Action 從可捲動清單中移除（改為固定置底）
+          old_actions = """    if layout.sections {
+                  slots.extend((0..layout.actions).map(Slot::Action));
+              }"""
+          new_actions = """    // Actions (e.g. Add Font…) are rendered in a fixed footer below the scrollable list.
+              let _ = layout.actions;"""
+          assert old_actions in rows_code, "Slot::Action push block not found in rows.rs"
+          rows_code = rows_code.replace(old_actions, new_actions, 1)
+          
+          # 2. 停用右側獨立 Sample 欄，把 100% 寬度都留給名稱欄
+          old_within = "        let samples = self.least_name + self.least_sample <= most;"
+          new_within = "        let _ = (self.least_name, self.least_sample); let samples = false;"
+          assert old_within in rows_code, "samples room check not found in rows.rs"
+          rows_code = rows_code.replace(old_within, new_within, 1)
+          
+          # 3. 在清單 Stack 下方加入固定置底的 Add Font… 按鈕列
+          old_footer = """                Row::new().least_height(LeastHeight::Points(height.max(column))).show(ui, |ui, _| {
+                              Stack::new().sizing(width).room_height(height).show(ui, |ui, _| list(ui));
+                          });
+                      });
+                  });"""
+          new_footer = """                Row::new().least_height(LeastHeight::Points(height.max(column))).show(ui, |ui, _| {
+                              Stack::new().sizing(width).room_height(height).show(ui, |ui, _| list(ui));
+                          });
+                      });
+                      if plain && !actions.is_empty() {
+                          Divider::horizontal().show(ui);
+                          Row::new().fill_width().show(ui, |ui, _| {
+                              for (at, label) in actions.iter().enumerate() {
+                                  if clicked(&Button::new(label.clone()).show(ui)) {
+                                      events.push(CollectionEvent::Activate(SlotKey::Action(at)));
+                                  }
+                              }
+                          });
+                      }
+                  });"""
+          assert old_footer in rows_code, "list footer anchor not found in rows.rs"
+          rows_code = rows_code.replace(old_footer, new_footer, 1)
+          
+          # 4. 因為 Slot::Action 不在 slots 裡了，處理 footer 點擊回傳的 Action 事件
+          old_chosen = "    let chosen = picked.and_then(|key| slot_of(&slots, &key));"
+          new_chosen = "    if let Some(SlotKey::Action(at)) = picked.as_ref() { picker.action = Some(*at); end_preview(picker, cx); popup.close(cx); return; }\n    let chosen = picked.and_then(|key| slot_of(&slots, &key));"
+          assert old_chosen in rows_code, "chosen lookup not found in rows.rs"
+          rows_code = rows_code.replace(old_chosen, new_chosen, 1)
+          
+          rows_rs.write_text(rows_code, encoding="utf-8")
+          print("Patched font-manager picker/rows.rs successfully")
           print(f"Patched craft-libs ({len(patch_lines)} crates) at {rev} successfully")
           PY
       - name: Patch winit for Android mouse wheel and right-click
