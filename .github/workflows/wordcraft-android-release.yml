@@ -658,7 +658,17 @@ jobs:
               rows_code,
               re.S,
           )
-          assert m_footer, "list footer anchor not found in rows.rs"
+          if not m_footer:
+           print("=== rows.rs list(ui) / Stack::new context ===")
+           lines = rows_code.splitlines()
+           for i, line in enumerate(lines):
+               if "list(ui)" in line or "room_height(" in line or "least_height(" in line:
+                   start = max(0, i - 4)
+                   end = min(len(lines), i + 6)
+                   print(f"--- around line {i+1} ---")
+                   for j in range(start, end):
+                       print(f"{j+1}: {lines[j]}")
+           raise SystemExit("list footer anchor not found in rows.rs (preview printed)")
           new_footer = m_footer.group(0) + """
                       if plain && !actions.is_empty() {
                           Divider::horizontal().show(ui);
