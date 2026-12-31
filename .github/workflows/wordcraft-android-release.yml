@@ -613,57 +613,73 @@ jobs:
           else:
               toml_text = toml_text.rstrip() + f"\n\n{patch_header}\n{patch_block}\n"          
           cargo_toml.write_text(toml_text, encoding="utf-8")
-          # --- Patch font-manager picker: rank.rs (繁中優先) ---
+          # --- Patch font-manager picker: rank.rs (繁中/中文名稱置頂 + 依顯示名稱排序) ---
           rank_rs = libs_dir / "crates/font-manager/src/picker/rank.rs"
           rank_code = rank_rs.read_text(encoding="utf-8")
-          
-          old_const = "const EAST_ASIAN_CODE_PAGES: u32 = 0b1_1111 << 17;"
-          new_const = old_const + """
-          /// Windows Traditional Chinese code page bit (bit 20) of `ulCodePageRange1`.
-          const TRADITIONAL_CHINESE_CODE_PAGE: u32 = 1 << 20;
-          
-          fn is_traditional_chinese(language: &str) -> bool {
-              matches!(craft_i18n::han(language), Some(Han::Traditional))
-          }
-          
-          /// 0 = distinct zh-TW / zh-Hant / zh-HK name, 1 = TC code page (bit 20), 2 = other CJK.
-          fn traditional_chinese_priority(info: &Info) -> u8 {
-              let has_tc_name = info.localized.iter().any(|n| {
-                  !n.name.eq_ignore_ascii_case(&info.regular.family)
-                      && n.language
-                          .as_deref()
-                          .is_some_and(|tag| matches!(language_distance(tag, "zh-TW"), Some(0..=2)))
-              });
-              let has_tc_code_page = info.regular.code_pages[0] & TRADITIONAL_CHINESE_CODE_PAGE != 0;
-              if has_tc_name {
-                  0
-              } else if has_tc_code_page {
-                  1
-              } else {
-                  2
-              }
-          }"""
-          assert old_const in rank_code, "EAST_ASIAN_CODE_PAGES not found in rank.rs"
-          rank_code = rank_code.replace(old_const, new_const, 1)
-          
-          # --- 偵測上游 craft-libs c09cc99 中 rank.rs 與 rows.rs 的真實寫法 ---
-          print("=== rank.rs matches ===")
-          for kw in ["EAST_ASIAN_CODE_PAGES", "language_group", "browse", "held"]:
-              matches = [f"{i+1}: {line}" for i, line in enumerate(rank_code.splitlines()) if kw in line]
-              print(f"[{kw}] ({len(matches)} lines)")
-              for ln in matches[:15]:
-                  print("  " + ln)
 
+          old_sort = "let (a_name, b_name) = if browse { (&a.family, &b.family) } else { (&a.shown, &b.shown) };"
+          new_sort = (
+              "let (a_name, b_name) = (&a.shown, &b.shown);\n"
+              "            let a_cjk = a_name.chars().any(|c| ('\\u{4E00}'..='\\u{9FFF}').contains(&c));\n"
+              "            let b_cjk = b_name.chars().any(|c| ('\\u{4E00}'..='\\u{9FFF}').contains(&c));\n"
+              "            if a_cjk != b_cjk { return b_cjk.cmp(&a_cjk); }"
+          )
+          assert old_sort in rank_code, "browse sort line not found in rank.rs"
+          rank_code = rank_code.replace(old_sort, new_sort, 1)
+
+          rank_rs.write_text(rank_code, encoding="utf-8")
+          print("Patched font-manager picker/rank.rs successfully")
+
+          # --- Patch font-manager picker: rows.rs (Add Font… 固定置底 + 移除 Sample 欄) ---
           rows_rs = libs_dir / "crates/font-manager/src/picker/rows.rs"
           rows_code = rows_rs.read_text(encoding="utf-8")
-          print("=== rows.rs matches ===")
-          for kw in ["Slot::Action", "least_sample", "actions", "slot_of"]:
-              matches = [f"{i+1}: {line}" for i, line in enumerate(rows_code.splitlines()) if kw in line]
-              print(f"[{kw}] ({len(matches)} lines)")
-              for ln in matches[:15]:
-                  print("  " + ln)
 
-          raise SystemExit("Stop after printing anchors (temporary debug step)")
+          # 1. 將 Slot::Action 從可捲動清單中移除（改為固定置底）
+          m_actions = re.search(
+              r'if\s+layout\.sections\s*\{\s*slots\.extend\(\(0\.\.layout\.actions\)\.map\(Slot::Action\)\);\s*\}',
+              rows_code,
+          )
+          assert m_actions, "Slot::Action push block not found in rows.rs"
+          rows_code = rows_code.replace(
+              m_actions.group(0),
+              "// Actions (e.g. Add Font…) are rendered in a fixed footer below the scrollable list.\n    let _ = layout.actions;",
+              1,
+          )
+
+          # 2. 停用右側獨立 Sample 欄，把 100% 寬度都留給名稱欄
+          old_within = "let samples = self.least_name + self.least_sample <= most;"
+          new_within = "let _ = (self.least_name, self.least_sample); let samples = false;"
+          assert old_within in rows_code, "samples room check not found in rows.rs"
+          rows_code = rows_code.replace(old_within, new_within, 1)
+
+          # 3. 在清單 Stack 下方加入固定置底的 Add Font… 按鈕列
+          m_footer = re.search(
+              r'Row::new\(\)\.least_height\(LeastHeight::Points\(height\.max\(column\)\)\)\.show\(ui,\s*\|\s*ui,\s*_\|\s*\{\s*Stack::new\(\)\.sizing\(width\)\.room_height\(height\)\.show\(ui,\s*\|\s*ui,\s*_\|\s*list\(ui\)\);\s*\}\);\s*\}\);',
+              rows_code,
+              re.S,
+          )
+          assert m_footer, "list footer anchor not found in rows.rs"
+          new_footer = m_footer.group(0) + """
+                      if plain && !actions.is_empty() {
+                          Divider::horizontal().show(ui);
+                          Row::new().fill_width().show(ui, |ui, _| {
+                              for (at, label) in actions.iter().enumerate() {
+                                  if clicked(&Button::new(label.clone()).show(ui)) {
+                                      events.push(CollectionEvent::Activate(SlotKey::Action(at)));
+                                  }
+                              }
+                          });
+                      }"""
+          rows_code = rows_code.replace(m_footer.group(0), new_footer, 1)
+
+          # 4. 處理固定置底 Add Font… 按鈕回傳的 Action 事件
+          old_chosen = "let chosen = picked.and_then(|key| slot_of(&slots, &key));"
+          new_chosen = "if let Some(SlotKey::Action(at)) = picked.as_ref() { picker.action = Some(*at); end_preview(picker, cx); popup.close(cx); return; }\n    let chosen = picked.and_then(|key| slot_of(&slots, &key));"
+          assert old_chosen in rows_code, "chosen lookup not found in rows.rs"
+          rows_code = rows_code.replace(old_chosen, new_chosen, 1)
+
+          rows_rs.write_text(rows_code, encoding="utf-8")
+          print("Patched font-manager picker/rows.rs successfully")
           print(f"Patched craft-libs ({len(patch_lines)} crates) at {rev} successfully")
           PY
       - name: Patch winit for Android mouse wheel and right-click
