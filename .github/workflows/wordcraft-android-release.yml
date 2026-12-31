@@ -646,22 +646,24 @@ jobs:
           assert old_const in rank_code, "EAST_ASIAN_CODE_PAGES not found in rank.rs"
           rank_code = rank_code.replace(old_const, new_const, 1)
           
-          old_group = """    rows.iter()
-                  .zip(held)
-                  .filter(|(r, held)| held.unwrap_or_else(|| matches!(read(&r.family), Some(FontRead::Scripts(scripts)) if scripts.contains(&script))))
-                  .map(|(r, _)| FamilyRow { language_group: true, emoji: false, ..r.clone() })
-                  .collect()"""
-          new_group = """    let mut group: Vec<FamilyRow> = rows
-                  .iter()
-                  .zip(held)
-                  .filter(|(r, held)| held.unwrap_or_else(|| matches!(read(&r.family), Some(FontRead::Scripts(scripts)) if scripts.contains(&script))))
-                  .map(|(r, _)| FamilyRow { language_group: true, emoji: false, ..r.clone() })
-                  .collect();
-              if is_traditional_chinese(language) {
-                  group.sort_by_key(|r| infos.families.get(&r.family).map_or(2, traditional_chinese_priority));
-              }
-              group"""
-          assert old_group in rank_code, "language_group collect block not found in rank.rs"
+          m_group = re.search(
+              r'rows\.iter\(\)\s*\.zip\(held\)\s*\.filter\(.*?\)\s*\.map\(\|\(r,\s*_\)\|\s*FamilyRow\s*\{\s*language_group:\s*true,\s*emoji:\s*false,\s*\.\.r\.clone\(\)\s*\}\)\s*\.collect\(\)',
+              rank_code,
+              re.S,
+          )
+          if not m_group:
+              print("--- rank.rs language_group preview ---")
+              idx = rank_code.find("language_group: true")
+              print(rank_code[max(0, idx - 300):idx + 300] if idx != -1 else rank_code[:800])
+              raise AssertionError("language_group collect block not found in rank.rs")
+          old_group = m_group.group(0)
+          new_group = (
+              "{ let mut group: Vec<FamilyRow> = "
+              + old_group
+              + "; if is_traditional_chinese(language) { "
+              + "group.sort_by_key(|r| infos.families.get(&r.family).map_or(2, traditional_chinese_priority)); "
+              + "} group }"
+          )
           rank_code = rank_code.replace(old_group, new_group, 1)
           
           # 瀏覽模式改用顯示名稱排序（繁中名稱會一起照語系規則排序）
