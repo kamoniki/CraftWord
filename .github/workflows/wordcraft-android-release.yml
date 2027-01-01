@@ -250,7 +250,7 @@ jobs:
           rs = rs_path.read_text(encoding="utf-8")
 
           old_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos)))"
-          new_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos) && pos.x < rect.max.x - 56.0 && pos.y < rect.max.y - 48.0 && ctx.layer_id_at(*pos).is_none_or(|l| matches!(l.order, egui::Order::Background | egui::Order::Middle))))"
+          new_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos) && pos.x < rect.max.x - 56.0 && pos.y < rect.max.y - 48.0))"
           assert old_rect in rs, "page.filter rect check not found"
           rs = rs.replace(old_rect, new_rect, 1)
 
@@ -645,12 +645,6 @@ jobs:
               "// Actions (e.g. Add Font…) are rendered in a fixed footer below the scrollable list.\n    let _ = layout.actions;",
               1,
           )
-
-          # 2. 停用右側獨立 Sample 欄，把 100% 寬度都留給名稱欄
-          old_within = "let samples = self.least_name + self.least_sample <= most;"
-          new_within = "let _ = (self.least_name, self.least_sample); let samples = false;"
-          assert old_within in rows_code, "samples room check not found in rows.rs"
-          rows_code = rows_code.replace(old_within, new_within, 1)
 
           # 3. 在清單 Stack 下方加入固定置底的 Add Font… 按鈕列
           # 3. 在清單 Stack 下方加入固定置底的 Add Font… 按鈕列
