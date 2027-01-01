@@ -675,12 +675,37 @@ jobs:
 
           rows_rs.write_text(rows_code, encoding="utf-8")
           print("Patched font-manager picker/rows.rs successfully")
-          # --- Patch font-manager picker: rank.rs (依字型涵蓋範圍顯示繁中「範例」) ---
+          # --- Patch font-manager picker: rank.rs (依字型名稱與涵蓋範圍顯示 繁中/簡中/日文/韓文 範例) ---
           old_draws = """    if drawn(sample) {
                   return Some(sample.to_owned());
               }"""
-          new_draws = """    if drawn("範例") {
-                  return Some("範例".to_owned());
+          new_draws = """    let lower = shown.to_ascii_lowercase();
+              let has_tok = |tok: &str| lower.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == tok);
+              let is_jp = has_tok("jp")
+                  || ["japanese", "mincho", "gothic", "meiryo", "hiragino", "sansjp", "serifjp", "明朝", "ゴシック", "かな", "仮名"]
+                      .iter()
+                      .any(|k| lower.contains(k));
+              let is_kr = has_tok("kr")
+                  || ["korean", "hangul", "malgun", "nanum", "batang", "gulim", "dotum", "pretendard", "sanskr", "serifkr", "고딕", "명조", "바탕", "돋움"]
+                      .iter()
+                      .any(|k| lower.contains(k));
+              let is_sc = has_tok("sc")
+                  || ["hans", "yahei", "simhei", "simsun", "dengxian", "sanssc", "serifsc", "简体", "宋体", "黑体", "楷体", "仿宋"]
+                      .iter()
+                      .any(|k| lower.contains(k));
+              let presets = if is_jp {
+                  ["サンプル", "範例", "范例", "예시"]
+              } else if is_kr {
+                  ["예시", "範例", "范例", "サンプル"]
+              } else if is_sc {
+                  ["范例", "範例", "サンプル", "예시"]
+              } else {
+                  ["範例", "范例", "サンプル", "예시"]
+              };
+              for preset in presets {
+                  if drawn(preset) {
+                      return Some(preset.to_owned());
+                  }
               }
               if drawn(sample) {
                   return Some(sample.to_owned());
@@ -688,8 +713,7 @@ jobs:
           assert old_draws in rank_code, "draws sample check not found in rank.rs"
           rank_code = rank_code.replace(old_draws, new_draws, 1)
           rank_rs.write_text(rank_code, encoding="utf-8")
-          print("Patched font-manager sample text ('範例') successfully")
-          print(f"Patched craft-libs ({len(patch_lines)} crates) at {rev} successfully")
+          print("Patched font-manager sample text (TC/SC/JP/KR + name hints) successfully")
           PY
       - name: Patch winit for Android mouse wheel and right-click
         if: steps.ver.outputs.skip != 'true'
