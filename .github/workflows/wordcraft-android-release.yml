@@ -675,6 +675,24 @@ jobs:
 
           rows_rs.write_text(rows_code, encoding="utf-8")
           print("Patched font-manager picker/rows.rs successfully")
+          # --- 暫時偵測 font-manager sample 預覽文字與涵蓋範圍 ---
+          picker_dir = libs_dir / "crates/font-manager/src/picker"
+          for rs_file in sorted(picker_dir.glob("*.rs")):
+              lines = rs_file.read_text(encoding="utf-8").splitlines()
+              hits = [
+                  i for i, line in enumerate(lines)
+                  if "sample" in line.lower() and not line.strip().startswith("//")
+              ]
+              if not hits:
+                  continue
+              print(f"=== {rs_file.name} (sample hits: {len(hits)}) ===")
+              shown = set()
+              for idx in hits[:20]:
+                  for j in range(max(0, idx - 1), min(len(lines), idx + 2)):
+                      if j not in shown:
+                          shown.add(j)
+                          print(f"{j+1}: {lines[j]}")
+          raise SystemExit("Stop after printing sample context (temporary debug step)")
           print(f"Patched craft-libs ({len(patch_lines)} crates) at {rev} successfully")
           PY
       - name: Patch winit for Android mouse wheel and right-click
