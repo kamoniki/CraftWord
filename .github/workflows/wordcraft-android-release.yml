@@ -1011,7 +1011,7 @@ jobs:
           echo "APK=$APK" >> "$GITHUB_ENV"
 
       - name: Upload the APK as a build artifact (publish unchecked - no release)
-        if: steps.ver.outputs.skip != 'true' && inputs.publish == 'false'
+        if: steps.ver.outputs.skip != 'true' && !inputs.publish
         uses: actions/upload-artifact@v4
         with:
           name: wordcraft-android-${{ steps.ver.outputs.version }}-${{ steps.ver.outputs.sha }}
@@ -1019,7 +1019,7 @@ jobs:
           retention-days: 14
 
       - name: Publish the release
-        if: steps.ver.outputs.skip != 'true' && inputs.publish != 'false'
+        if: steps.ver.outputs.skip != 'true' && inputs.publish
         working-directory: src
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1100,7 +1100,7 @@ jobs:
           done
 
       - name: Keep the README's Android features list current
-        if: steps.ver.outputs.skip != 'true' && inputs.publish != 'false'
+        if: steps.ver.outputs.skip != 'true' && inputs.publish
         working-directory: fork
         run: |
           # Not a changelog (that's whats-new.md, and the release notes above): every feature the Android
