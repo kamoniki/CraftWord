@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>字型解析與編輯器互動測試</title>
+  <link rel="stylesheet" href="./fontMenu.css" />
+  <style>
+    body {
+      font-family: system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif;
+      margin: 24px;
+      background: #f8fafc;
+      color: #18181b;
+    }
+    .layout {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      align-items: flex-start;
+    }
+    .editor-box {
+      flex: 1;
+      min-width: 280px;
+      background: #ffffff;
+      padding: 16px;
+      border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+    }
+  </style>
+</head>
+<body>
+  <h2>字型解析（含 TTC）與觸控／滑鼠互動測試</h2>
+
+  <div class="layout">
+    <!-- 字型下拉選單 -->
+    <div class="font-menu-panel" id="fontMenuPanel">
+      <div class="font-list-wrapper">
+        <div class="font-list-scroll" id="fontListScroll"></div>
+        <div class="custom-scrollbar-track" id="fontScrollTrack">
+          <div class="custom-scrollbar-thumb" id="fontScrollThumb"></div>
+        </div>
+      </div>
+      <div class="font-menu-footer">
+        <label class="add-font-btn" for="fontUploadInput">＋ 新增字型 (.ttf / .otf / .ttc)</label>
+        <input id="fontUploadInput" type="file" accept=".ttf,.otf,.ttc" style="display:none" />
+      </div>
+    </div>
+
+    <!-- 編輯區 -->
+    <div class="editor-box">
+      <p style="margin-top:0;font-size:13px;color:#52525b;">
+        滑鼠：拖曳／雙擊選取不跳選單，對反白處<strong>按右鍵</strong>才跳出選單。<br />
+        觸控：長按約 0.45 秒後拖曳選取，放開後自動跳出選單。
+      </p>
+      <div class="editor-surface" id="editor" contenteditable="true">
+        這是一段用來測試字型套用、滑鼠選取與觸控長按選取的範例文字。You can also select English text to test how Sample previews and right-click context menus behave.
+      </div>
+    </div>
+  </div>
+
+  <!-- 選取浮動選單 -->
+  <div class="selection-menu" id="selectionMenu">
+    <button type="button" data-cmd="bold">粗體</button>
+    <button type="button" data-cmd="italic">斜體</button>
+    <button type="button" data-cmd="underline">底線</button>
+  </div>
+
+  <script type="module">
+    import { parseFontFile, registerParsedFont, buildFallbackStack } from './fontParser.js';
+    import { setupSelectionMenu, setupDropdownList } from './editorInteractions.js';
+
+    const defaultFonts = [
+      { displayName: '新細明體', cssFamily: 'PMingLiU', script: 'zh-Hant', previewText: '範例' },
+      { displayName: '標楷體', cssFamily: 'DFKai-SB', script: 'zh-Hant', previewText: '範例' },
+      { displayName: '微軟正黑體', cssFamily: 'Microsoft JhengHei', script: 'zh-Hant', previewText: '範例' },
+      { displayName: '微軟雅黑', cssFamily: 'Microsoft YaHei', script: 'zh-Hans', previewText: '示例' },
+      { displayName: 'Yu Gothic', cssFamily: 'Yu Gothic', script: 'ja', previewText: 'あア' },
+      { displayName: 'Malgun Gothic', cssFamily: 'Malgun Gothic', script: 'ko', previewText: '가나다' },
+      { displayName: 'Arial', cssFamily: 'Arial', script: 'latin', previewText: 'Sample' },
+      { displayName: 'Georgia', cssFamily: 'Georgia', script: 'latin', previewText: 'Sample' },
+      { displayName: 'Times New Roman', cssFamily: 'Times New Roman', script: 'latin', previewText: 'Sample' },
+      { displayName: 'Verdana', cssFamily: 'Verdana', script: 'latin', previewText: 'Sample' },
+      { displayName: 'Courier New', cssFamily: 'Courier New', script: 'latin', previewText: 'Sample' },
+    ];
+
+    const listEl = document.getElementById('fontListScroll');
+    const editorEl = document.getElementById('editor');
+    const menuEl = document.getElementById('selectionMenu');
+    const uploadInput = document.getElementById('fontUploadInput');
+
+    const { hideMenu } = setupSelectionMenu({ editorEl, menuEl });
+
+    const { syncThumb } = setupDropdownList({
+      scrollEl: listEl,
+      trackEl: document.getElementById('fontScrollTrack'),
+      thumbEl: document.getElementById('fontScrollThumb'),
+      onSelectItem: (item) => {
+        listEl.querySelectorAll('.font-list-item').forEach((el) => el.classList.remove('is-selected'));
+        item.classList.add('is-selected');
+        editorEl.style.fontFamily = item.dataset.fontStack;
+      },
+    });
+
+    function addFontItem(font) {
+      const stack = font.cssFontFamilyWithFallback || buildFallbackStack(font.cssFamily, font.script);
+      const item = document.createElement('div');
+      item.className = 'font-list-item';
+      item.dataset.fontStack = stack;
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'font-item-name';
+      nameSpan.textContent = font.displayName;
+
+      const previewSpan = document.createElement('span');
+      previewSpan.className = 'font-item-preview';
+      previewSpan.textContent = font.previewText;
+      previewSpan.style.fontFamily = stack;
+
+      item.append(nameSpan, previewSpan);
+      listEl.appendChild(item);
+      syncThumb();
+    }
+
+    defaultFonts.forEach(addFontItem);
+
+    uploadInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const parsed = await parseFontFile(file, 'zh-TW');
+      for (const f of parsed) {
+        const registered = await registerParsedFont(f);
+        addFontItem(registered);
+      }
+      uploadInput.value = '';
+    });
+
+    menuEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-cmd]');
+      if (!btn) return;
+      document.execCommand(btn.dataset.cmd, false, null);
+      hideMenu();
+    });
+  </script>
+</body>
+</html>

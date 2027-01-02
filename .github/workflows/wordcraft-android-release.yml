@@ -250,7 +250,7 @@ jobs:
           rs = rs_path.read_text(encoding="utf-8")
 
           old_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos)))"
-          new_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos) && pos.x < rect.max.x - 56.0 && pos.y < rect.max.y - 48.0 && ctx.layer_id_at(*pos).is_none_or(|l| matches!(l.order, egui::Order::Background | egui::Order::Middle))))"
+          new_rect = ".then(|| page.filter(|(rect, _)| rect.contains(*pos) && pos.x < rect.max.x - 56.0 && pos.y < rect.max.y - 48.0))"
           assert old_rect in rs, "page.filter rect check not found"
           rs = rs.replace(old_rect, new_rect, 1)
 
@@ -611,9 +611,109 @@ jobs:
           if patch_header in toml_text:
               toml_text = toml_text.replace(patch_header, f"{patch_header}\n{patch_block}", 1)
           else:
-              toml_text = toml_text.rstrip() + f"\n\n{patch_header}\n{patch_block}\n"
+              toml_text = toml_text.rstrip() + f"\n\n{patch_header}\n{patch_block}\n"          
           cargo_toml.write_text(toml_text, encoding="utf-8")
-          print(f"Patched craft-libs ({len(patch_lines)} crates) at {rev} successfully")
+          # --- Patch font-manager picker: rank.rs (繁中/中文名稱置頂 + 依顯示名稱排序) ---
+          rank_rs = libs_dir / "crates/font-manager/src/picker/rank.rs"
+          rank_code = rank_rs.read_text(encoding="utf-8")
+
+          old_sort = "let (a_name, b_name) = if browse { (&a.family, &b.family) } else { (&a.shown, &b.shown) };"
+          new_sort = (
+              "let (a_name, b_name) = (&a.shown, &b.shown);\n"
+              "            let a_cjk = a_name.chars().any(|c| ('\\u{4E00}'..='\\u{9FFF}').contains(&c));\n"
+              "            let b_cjk = b_name.chars().any(|c| ('\\u{4E00}'..='\\u{9FFF}').contains(&c));\n"
+              "            if a_cjk != b_cjk { return b_cjk.cmp(&a_cjk); }"
+          )
+          assert old_sort in rank_code, "browse sort line not found in rank.rs"
+          rank_code = rank_code.replace(old_sort, new_sort, 1)
+
+          rank_rs.write_text(rank_code, encoding="utf-8")
+          print("Patched font-manager picker/rank.rs successfully")
+
+          # --- Patch font-manager picker: rows.rs (Add Font… 固定置底 + 移除 Sample 欄) ---
+          rows_rs = libs_dir / "crates/font-manager/src/picker/rows.rs"
+          rows_code = rows_rs.read_text(encoding="utf-8")
+
+          # 1. 將 Slot::Action 從可捲動清單中移除（改為固定置底）
+          m_actions = re.search(
+              r'if\s+layout\.sections\s*\{\s*slots\.extend\(\(0\.\.layout\.actions\)\.map\(Slot::Action\)\);\s*\}',
+              rows_code,
+          )
+          assert m_actions, "Slot::Action push block not found in rows.rs"
+          rows_code = rows_code.replace(
+              m_actions.group(0),
+              "// Actions (e.g. Add Font…) are rendered in a fixed footer below the scrollable list.\n    let _ = layout.actions;",
+              1,
+          )
+
+          # 3. 在清單 Stack 下方加入固定置底的 Add Font… 按鈕列
+          # 3. 在清單 Stack 下方加入固定置底的 Add Font… 按鈕列
+          m_footer = re.search(
+              r'Row::new\(\)\.least_height\(LeastHeight::Points\(height\)\)\.show\(ui,\s*\|\s*ui,\s*_\|\s*\{\s*Stack::new\(\)\.sizing\(width\)\.room_height\(height\)\.show\(ui,\s*\|\s*ui,\s*_\|\s*list\(ui\)\);\s*\}\);\s*\}\);',
+              rows_code,
+              re.S,
+          )
+          assert m_footer, "list footer anchor not found in rows.rs"
+          new_footer = m_footer.group(0) + """
+                      if plain && !actions.is_empty() {
+                          Divider::horizontal().show(ui);
+                          Row::new().fill_width().show(ui, |ui, _| {
+                              for (at, label) in actions.iter().enumerate() {
+                                  if clicked(&Button::new(label.clone()).show(ui)) {
+                                      events.push(CollectionEvent::Activate(SlotKey::Action(at)));
+                                  }
+                              }
+                          });
+                      }"""
+          rows_code = rows_code.replace(m_footer.group(0), new_footer, 1)
+
+          # 4. 處理固定置底 Add Font… 按鈕回傳的 Action 事件
+          old_chosen = "let chosen = picked.and_then(|key| slot_of(&slots, &key));"
+          new_chosen = "if let Some(SlotKey::Action(at)) = picked.as_ref() { picker.action = Some(*at); end_preview(picker, cx); popup.close(cx); return; }\n    let chosen = picked.and_then(|key| slot_of(&slots, &key));"
+          assert old_chosen in rows_code, "chosen lookup not found in rows.rs"
+          rows_code = rows_code.replace(old_chosen, new_chosen, 1)
+
+          rows_rs.write_text(rows_code, encoding="utf-8")
+          print("Patched font-manager picker/rows.rs successfully")
+          # --- Patch font-manager picker: rank.rs (依字型名稱與涵蓋範圍顯示 繁中/簡中/日文/韓文 範例) ---
+          old_draws = """    if drawn(sample) {
+                  return Some(sample.to_owned());
+              }"""
+          new_draws = """    let lower = shown.to_ascii_lowercase();
+              let has_tok = |tok: &str| lower.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == tok);
+              let is_jp = has_tok("jp")
+                  || ["japanese", "mincho", "gothic", "meiryo", "hiragino", "sansjp", "serifjp", "明朝", "ゴシック", "かな", "仮名"]
+                      .iter()
+                      .any(|k| lower.contains(k));
+              let is_kr = has_tok("kr")
+                  || ["korean", "hangul", "malgun", "nanum", "batang", "gulim", "dotum", "pretendard", "sanskr", "serifkr", "고딕", "명조", "바탕", "돋움"]
+                      .iter()
+                      .any(|k| lower.contains(k));
+              let is_sc = has_tok("sc")
+                  || ["hans", "yahei", "simhei", "simsun", "dengxian", "sanssc", "serifsc", "简体", "宋体", "黑体", "楷体", "仿宋"]
+                      .iter()
+                      .any(|k| lower.contains(k));
+              let presets = if is_jp {
+                  ["サンプル", "範例", "范例", "예시"]
+              } else if is_kr {
+                  ["예시", "範例", "范例", "サンプル"]
+              } else if is_sc {
+                  ["范例", "範例", "サンプル", "예시"]
+              } else {
+                  ["範例", "范例", "サンプル", "예시"]
+              };
+              for preset in presets {
+                  if drawn(preset) {
+                      return Some(preset.to_owned());
+                  }
+              }
+              if drawn(sample) {
+                  return Some(sample.to_owned());
+              }"""
+          assert old_draws in rank_code, "draws sample check not found in rank.rs"
+          rank_code = rank_code.replace(old_draws, new_draws, 1)
+          rank_rs.write_text(rank_code, encoding="utf-8")
+          print("Patched font-manager sample text (TC/SC/JP/KR + name hints) successfully")
           PY
       - name: Patch winit for Android mouse wheel and right-click
         if: steps.ver.outputs.skip != 'true'
@@ -949,7 +1049,7 @@ jobs:
           echo "APK=$APK" >> "$GITHUB_ENV"
 
       - name: Upload the APK as a build artifact (publish unchecked - no release)
-        if: steps.ver.outputs.skip != 'true' && inputs.publish == 'false'
+        if: steps.ver.outputs.skip != 'true' && !inputs.publish
         uses: actions/upload-artifact@v4
         with:
           name: wordcraft-android-${{ steps.ver.outputs.version }}-${{ steps.ver.outputs.sha }}
@@ -957,7 +1057,7 @@ jobs:
           retention-days: 14
 
       - name: Publish the release
-        if: steps.ver.outputs.skip != 'true' && inputs.publish != 'false'
+        if: steps.ver.outputs.skip != 'true' && inputs.publish
         working-directory: src
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1038,7 +1138,7 @@ jobs:
           done
 
       - name: Keep the README's Android features list current
-        if: steps.ver.outputs.skip != 'true' && inputs.publish != 'false'
+        if: steps.ver.outputs.skip != 'true' && inputs.publish
         working-directory: fork
         run: |
           # Not a changelog (that's whats-new.md, and the release notes above): every feature the Android
