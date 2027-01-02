@@ -73,6 +73,43 @@ jobs:
           fetch-depth: 0
           path: src
 
+      - name: Find untranslated UI strings
+        working-directory: src
+        run: |
+          python3 - <<'PY'
+          import pathlib
+
+          targets = [
+              "Paste as Nested Table",
+              "Paragraph Tools",
+              "Split Lines into Paragraphs",
+              "Add Blank Paragraphs Between",
+              "Separate Paragraphs",
+              "Delete Blank Paragraphs",
+              "Remove Leading Spaces",
+              "Remove Extra Spaces",
+              "Indent Leading Spaces",
+              "Indents to Leading Spaces",
+              "Join Lines",
+              "No Spacing",
+          ]
+
+          root = pathlib.Path(".")
+          for t in targets:
+              print(f"=== {t} ===")
+              found = False
+              for p in root.rglob("*.rs"):
+                  try:
+                      text = p.read_text(encoding="utf-8")
+                  except Exception:
+                      continue
+                  for i, line in enumerate(text.splitlines(), 1):
+                      if t.lower() in line.lower():
+                          print(f"  {p}:{i}: {line.strip()}")
+                          found = True
+              if not found:
+                  print("  (not found in *.rs)")
+          PY
       - name: Work out the release tag
         id: ver
         env:
