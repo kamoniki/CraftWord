@@ -4,8 +4,8 @@ name: Build and release WordCraft Android APK
 # applied on top, then publishes the APK as a GitHub Release.
 # It only builds when upstream has something new (or when you run it by hand).
 on:
-  schedule:
-    - cron: "17 3 * * *"
+# schedule:
+#    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       ref:
@@ -81,33 +81,23 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
           REF: ${{ steps.ref.outputs.ref }}
         run: |
-          # One release per upstream version. Later commits, or changes to the Android layer, do not make a new
-          # release of the same version; to rebuild one, run the workflow with "force". With "publish" unchecked
-          # there's no release to collide with, so every run just builds (see the "publish" input's own
-          # description); that's also what a plain schedule trigger does, since inputs.publish is then empty.
           VER=$(grep -m1 '^version' src/Cargo.toml | cut -d'"' -f2)
           SHA=$(git -C src rev-parse --short=7 HEAD)
-          TAG="android-v${VER}"
-          echo "Upstream ref ${REF} is at ${SHA}, Cargo.toml version ${VER}, so the release tag is ${TAG}"
+          BASE_TAG="android-v${VER}-kamoko-beta0."
+
+          # 查詢目前這個版本已經發到第幾號 beta，沒發過就從 1 開始
+          LAST_NUM=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName \
+            --jq "[.[] | .tagName | select(startswith(\"${BASE_TAG}\")) | ltrimstr(\"${BASE_TAG}\") | select(test(\"^[0-9]+$\")) | tonumber] | max // 0")
+          NEXT_NUM=$((LAST_NUM + 1))
+          TAG="${BASE_TAG}${NEXT_NUM}"
+
+          echo "Upstream ref ${REF} is at ${SHA}, Cargo.toml version ${VER}, next tag is ${TAG}"
           {
             echo "version=$VER"
             echo "sha=$SHA"
             echo "tag=$TAG"
+            echo "skip=false"
           } >> "$GITHUB_OUTPUT"
-          if [ "${PUBLISH:-true}" != "true" ]; then
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            if [ "$FORCE" = "true" ]; then
-              gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
-              echo "skip=false" >> "$GITHUB_OUTPUT"
-            else
-              echo "Release $TAG already exists - nothing to do."
-              echo "If upstream has a newer version than ${VER}, check the UPSTREAM_REF repository variable (it overrides the newest-release default)."
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-            fi
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
           
       - name: Check out craft-i18n (translations)
         if: steps.ver.outputs.skip != 'true'
@@ -1167,7 +1157,7 @@ jobs:
           # trying "create" again, rather than erroring out over a release that's actually there.
           n=0
           until gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "WordCraft ${VERSION} Android" --notes-file notes.md; do
+              --title "WordCraft ${TAG}" --notes-file notes.md; do
             if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
               echo "release $TAG exists already (the create call's own response just didn't come back); treating it as done"
               break
