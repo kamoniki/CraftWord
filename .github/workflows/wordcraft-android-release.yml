@@ -73,43 +73,6 @@ jobs:
           fetch-depth: 0
           path: src
 
-      - name: Find untranslated UI strings
-        working-directory: src
-        run: |
-          python3 - <<'PY'
-          import pathlib
-
-          targets = [
-              "Paste as Nested Table",
-              "Paragraph Tools",
-              "Split Lines into Paragraphs",
-              "Add Blank Paragraphs Between",
-              "Separate Paragraphs",
-              "Delete Blank Paragraphs",
-              "Remove Leading Spaces",
-              "Remove Extra Spaces",
-              "Indent Leading Spaces",
-              "Indents to Leading Spaces",
-              "Join Lines",
-              "No Spacing",
-          ]
-
-          root = pathlib.Path(".")
-          for t in targets:
-              print(f"=== {t} ===")
-              found = False
-              for p in root.rglob("*.rs"):
-                  try:
-                      text = p.read_text(encoding="utf-8")
-                  except Exception:
-                      continue
-                  for i, line in enumerate(text.splitlines(), 1):
-                      if t.lower() in line.lower():
-                          print(f"  {p}:{i}: {line.strip()}")
-                          found = True
-              if not found:
-                  print("  (not found in *.rs)")
-          PY
       - name: Work out the release tag
         id: ver
         env:
@@ -158,6 +121,9 @@ jobs:
           echo "=== Available zh locales ==="
           find "$RUNNER_TEMP/craft-i18n" -maxdepth 3 -iname "*zh*" || true
           echo "CRAFT_I18N_DIR=$RUNNER_TEMP/craft-i18n" >> "$GITHUB_ENV"
+          cp -f fork/android-layer/i18n/wordcraft.tsv "$RUNNER_TEMP/craft-i18n/locales/zh-hant/wordcraft.tsv"
+          cp -f fork/android-layer/i18n/common.tsv "$RUNNER_TEMP/craft-i18n/locales/zh-hant/common.tsv"
+
       - name: Add the Android layer on top of upstream
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
@@ -166,6 +132,44 @@ jobs:
           tar xzf ../fork/android-layer/wordcraft-android-layer.tar.gz -C "$RUNNER_TEMP/layer"
           python3 "$RUNNER_TEMP/layer/apply_layer.py"
 
+      # 若某條印出 Skipped (not found)，就代表上游可能改寫或接上 tl!() 了，屆時把本行從 YAML 刪掉即可
+      - name: Patch untranslated paragraph tools & paste menu in ribbon/home.rs
+        if: steps.ver.outputs.skip != 'true'
+        working-directory: src
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          home_path = Path("crates/ui-egui/src/ribbon/home.rs")
+          home = home_path.read_text(encoding="utf-8")
+
+          replacements = [
+              ('"Paste as Nested Table"', '"貼上為巢狀表格"'),
+              ('ribbon_group("paragraphTools", "Paragraph Tools"', 'ribbon_group("paragraphTools", "段落工具"'),
+              ('run(ui, "Split Lines into Paragraphs"', 'run(ui, "將換行分割為段落"'),
+              ('run(ui, "Add Blank Paragraphs Between"', 'run(ui, "在段落之間插入空白段落"'),
+              ('run(ui, "Separate Paragraphs"', 'run(ui, "分隔段落"'),
+              ('run(ui, "Delete Blank Paragraphs"', 'run(ui, "刪除空白段落"'),
+              ('run(ui, "Remove Leading Spaces"', 'run(ui, "移除行首空格"'),
+              ('run(ui, "Remove Extra Spaces"', 'run(ui, "移除多餘空格"'),
+              ('run(ui, "Indent Leading Spaces"', 'run(ui, "將行首空格轉為縮排"'),
+              ('run(ui, "Indents to Leading Spaces"', 'run(ui, "將縮排轉為行首空格"'),
+              ('run(ui, "Join Lines"', 'run(ui, "合併行"'),
+              ('"Delete Blank Paragraphs in the Whole Document"', '"刪除整份文件中的空白段落"'),
+              ('"Remove Leading Spaces in the Whole Document"', '"移除整份文件中的行首空格"'),
+              ('"Remove Extra Spaces in the Whole Document"', '"移除整份文件中的多餘空格"'),
+          ]
+
+          for old, new in replacements:
+              if old in home:
+                  home = home.replace(old, new)
+                  print(f"Replaced: {old} -> {new}")
+              else:
+                  print(f"Skipped (not found): {old}")
+
+          home_path.write_text(home, encoding="utf-8")
+          PY
+      
       - name: Patch Android IME, scrollbar touch, mouse wheel, right-click, and Asian list styles
         if: steps.ver.outputs.skip != 'true'
         working-directory: src
